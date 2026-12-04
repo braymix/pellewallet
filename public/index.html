@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5a3320">
+  <title>{biz} — La tua tessera caffè</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz>Al Pellegrino</span></div>
+
+  <div id="already" class="panel hidden">
+    <p><strong>Hai già una tessera su questo telefono.</strong></p>
+    <a class="btn" href="/card">Apri la mia tessera ☕</a>
+  </div>
+
+  <h1>Il primo caffè<br>lo offriamo noi ☕</h1>
+  <p class="muted">Crea la tua tessera digitale in 20 secondi: ogni <b data-n>10</b> caffè uno è omaggio,
+    e per il tuo compleanno c'è una sorpresa.</p>
+
+  <form id="signup" class="panel" novalidate>
+    <label for="name">Come ti chiami?</label>
+    <input id="name" name="name" type="text" autocomplete="given-name" maxlength="60" required placeholder="Es. Giulia">
+
+    <label>Quando è il tuo compleanno? <span class="muted small">(facoltativo)</span></label>
+    <div class="row">
+      <select id="birthDay" aria-label="Giorno"><option value="">Giorno</option></select>
+      <select id="birthMonth" aria-label="Mese"><option value="">Mese</option></select>
+    </div>
+    <p class="muted small" style="margin-top:6px">Ci serve solo giorno e mese, niente anno 😉</p>
+
+    <label for="email">Email <span class="muted small">(facoltativa)</span></label>
+    <input id="email" name="email" type="email" autocomplete="email" maxlength="120" placeholder="per ritrovare la tessera se cambi telefono">
+
+    <label class="check"><input id="newsOptIn" type="checkbox" checked>
+      <span>Avvisami delle novità del bar e del ristorante. Poche e solo quelle belle, promesso.</span></label>
+    <label class="check"><input id="privacy" type="checkbox" required>
+      <span>Ho letto l'<a href="/privacy" target="_blank">informativa privacy</a>.</span></label>
+
+    <button class="btn" type="submit">Crea la mia tessera</button>
+    <div id="err" class="error" role="alert"></div>
+  </form>
+</main>
+<script type="module">
+  import { $, api, loadConfig, registerSW } from '/common.js';
+
+  registerSW();
+  loadConfig().then((cfg) => document.querySelectorAll('[data-n]').forEach((el) => (el.textContent = cfg.stampsForReward)));
+  if (localStorage.getItem('pw_token')) $('#already').classList.remove('hidden');
+
+  const months = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+  for (let d = 1; d <= 31; d++) $('#birthDay').add(new Option(d, d));
+  months.forEach((m, i) => $('#birthMonth').add(new Option(m, i + 1)));
+
+  $('#signup').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.submitter;
+    $('#err').textContent = '';
+    const day = $('#birthDay').value, month = $('#birthMonth').value;
+    if (!$('#name').value.trim()) return ($('#err').textContent = 'Scrivi il tuo nome 🙂');
+    if (!!day !== !!month) return ($('#err').textContent = 'Del compleanno servono sia giorno che mese');
+    if (!$('#privacy').checked) return ($('#err').textContent = "Serve la spunta sull'informativa privacy");
+    btn.disabled = true;
+    try {
+      const { token } = await api('/api/signup', { method: 'POST', body: {
+        name: $('#name').value, email: $('#email').value,
+        birthDay: day || null, birthMonth: month || null,
+        newsOptIn: $('#newsOptIn').checked, privacy: true,
+      }});
+      localStorage.setItem('pw_token', token);
+      location.href = `/card?t=${encodeURIComponent(token)}&welcome=1`;
+    } catch (err) {
+      $('#err').textContent = err.message;
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

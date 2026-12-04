@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2a160c">
+  <meta name="robots" content="noindex">
+  <title>Gestione — {biz}</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/icons/icon.svg" alt=""><span><span data-biz></span> · Gestione</span></div>
+
+  <form id="login" class="panel hidden">
+    <h2>Accesso proprietari</h2>
+    <label for="pin">PIN admin</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
+    <button class="btn" style="margin-top:14px">Entra</button>
+    <div class="error" id="login-err"></div>
+  </form>
+
+  <div id="app" class="hidden">
+    <nav class="tabs">
+      <button data-tab="overview" class="active">Panoramica</button>
+      <button data-tab="announce">Manda una novità</button>
+      <button data-tab="customers">Clienti</button>
+    </nav>
+
+    <section data-panel="overview">
+      <div class="stats" id="stats"></div>
+      <div class="panel" style="margin-top:16px">
+        <h2>Poster per il bancone</h2>
+        <p class="muted">Stampalo e appendilo: chi inquadra il QR si iscrive e riceve il primo caffè gratis.</p>
+        <a class="btn secondary" href="/poster" target="_blank">🖨 Apri il poster da stampare</a>
+        <a class="btn ghost" href="/staff">☕ Vai al bancone</a>
+      </div>
+    </section>
+
+    <section data-panel="announce" class="hidden">
+      <form class="panel" id="announce">
+        <h2>Manda una novità</h2>
+        <p class="muted small">Arriva come notifica a chi ha attivato le notifiche e accettato le novità, e resta visibile per 30 giorni nella tessera.
+          Regola d'oro: poche e belle (nuovo piatto, serata speciale, giorno di chiusura).</p>
+        <label for="a-title">Titolo <span class="muted small" id="a-title-n"></span></label>
+        <input id="a-title" type="text" maxlength="60" placeholder="Es. Stasera: tortellini al ragù 🍝">
+        <label for="a-body">Messaggio <span class="muted small" id="a-body-n"></span></label>
+        <textarea id="a-body" maxlength="180" placeholder="Es. Li ha tirati a mano la nonna Maria. Pochi posti, chiamateci!"></textarea>
+
+        <p class="muted small" style="margin:12px 0 0">Anteprima</p>
+        <div class="preview-notif"><img src="/icons/icon-192.png" alt=""><div><strong id="p-title">Titolo</strong><div class="small" id="p-body">Messaggio</div></div></div>
+
+        <p class="muted small" id="audience" style="margin-top:12px"></p>
+        <button class="btn" style="margin-top:6px">Invia</button>
+        <div class="error" id="a-err"></div>
+      </form>
+      <div class="panel">
+        <h2>Già inviate</h2>
+        <div id="history"></div>
+      </div>
+    </section>
+
+    <section data-panel="customers" class="hidden">
+      <div class="panel">
+        <input type="search" id="q" placeholder="Cerca per nome, email o codice">
+        <div id="customers" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <p class="center small"><a href="#" id="logout">Esci</a></p>
+  </div>
+</main>
+<script type="module" src="/admin.js"></script>
+</body>
+</html>

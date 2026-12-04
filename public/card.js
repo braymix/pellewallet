@@ -1,0 +1,199 @@
+import { $, api, toast, fmtDate, loadConfig, registerSW } from '/common.js';
+
+const token = localStorage.getItem('pw_token');
+let me = null;
+
+registerSW();
+loadConfig();
+if (new URLSearchParams(location.search).get('welcome')) {
+  $('#welcome').classList.remove('hidden');
+  history.replaceState(null, '', `/card?t=${encodeURIComponent(token)}`);
+}
+
+const REWARD_EMOJI = { welcome: '🎁', stamps: '☕', birthday: '🎂' };
+
+function render(data) {
+  const prev = me;
+  me = data;
+  $('#who').textContent = data.name;
+
+  // Timbri: l'ultimo cerchio è il regalo.
+  const n = data.stampsForReward;
+  const wrap = $('#stamps');
+  wrap.replaceChildren();
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('div');
+    s.className = 'stamp' + (i < data.stamps ? ' on' : '') + (i === n - 1 ? ' gift' : '');
+    s.textContent = i < data.stamps ? '☕' : i === n - 1 ? '🎁' : '';
+    if (prev && i >= prev.stamps && i < data.stamps) s.classList.add('pop');
+    wrap.append(s);
+  }
+  const left = n - data.stamps;
+  $('#progress').textContent = left === n
+    ? `Ogni ${n} caffè, uno è offerto da noi.`
+    : `Ancora ${left} caffè e il prossimo è offerto!`;
+
+  // Omaggi da riscattare.
+  const rw = $('#rewards');
+  rw.replaceChildren();
+  for (const r of data.rewards) {
+    const el = document.createElement('div');
+    el.className = 'reward';
+    el.innerHTML = '<div class="emoji"></div><div><strong></strong><span class="muted small"></span></div>';
+    el.querySelector('.emoji').textContent = REWARD_EMOJI[r.kind] || '🎁';
+    el.querySelector('strong').textContent = r.label;
+    el.querySelector('span').textContent = r.expiresAt
+      ? `Mostra il codice al bancone · valido fino al ${fmtDate(r.expiresAt)}`
+      : 'Mostra il codice al bancone';
+    rw.append(el);
+  }
+
+  $('#code').textContent = data.code.replace(/(.{4})/, '$1 ');
+  $('#newsOptIn').checked = data.newsOptIn;
+  $('#stats').textContent = `Con noi dal ${fmtDate(data.memberSince, { day: 'numeric', month: 'long', year: 'numeric' })} · ${data.totalStamps} caffè timbrati`;
+
+  $('#news').classList.toggle('hidden', !data.news.length);
+  const list = $('#news-list');
+  list.replaceChildren();
+  for (const item of data.news) {
+    const el = document.createElement('div');
+    el.className = 'news-item';
+    el.innerHTML = '<div class="date"></div><strong></strong><p></p>';
+    el.querySelector('.date').textContent = fmtDate(item.created_at);
+    el.querySelector('strong').textContent = item.title;
+    el.querySelector('p').textContent = item.body;
+    list.append(el);
+  }
+
+  if (prev) {
+    if (data.rewards.length > prev.rewards.length) toast('🎉 Hai un nuovo caffè omaggio!');
+    else if (data.rewards.length < prev.rewards.length) toast('Buon caffè! ☕');
+    else if (data.stamps !== prev.stamps) toast('Timbro aggiunto ☕');
+  }
+}
+
+async function refresh() {
+  try {
+    render(await api('/api/me', { token }));
+  } catch (err) {
+    if (err.status === 401) {
+      localStorage.removeItem('pw_token');
+      location.replace('/');
+    }
+  }
+}
+
+// Il QR richiede il token nell'header: lo carichiamo come blob.
+fetch('/api/me/qr.svg', { headers: { 'x-card-token': token } })
+  .then((r) => r.blob()).then((b) => ($('#qr').src = URL.createObjectURL(b)));
+
+await refresh();
+if (location.hash === '#news') $('#news').scrollIntoView({ behavior: 'smooth' });
+
+// Mentre la tessera è aperta al bancone si aggiorna da sola dopo il timbro.
+setInterval(() => document.visibilityState === 'visible' && refresh(), 5000);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
+navigator.serviceWorker?.addEventListener('message', (e) => e.data?.type === 'refresh' && refresh());
+
+// ---------------------------------------------------------------- notifiche e installazione
+
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+function b64ToBytes(b64) {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+function setNotifState(state) {
+  const btn = $('#enable-push');
+  btn.classList.remove('hidden');
+  btn.disabled = false;
+  if (state === 'on') {
+    $('#notif-text').textContent = '✅ Notifiche attive. Ti scriviamo solo per omaggi, compleanno e novità belle.';
+    btn.textContent = 'Prova una notifica';
+    btn.className = 'btn ghost';
+    btn.onclick = () => api('/api/me/test-push', { token, method: 'POST' }).then(() => toast('Inviata!'));
+  } else if (state === 'denied') {
+    $('#notif-text').textContent = 'Le notifiche sono bloccate nelle impostazioni del browser. Puoi riattivarle da lì quando vuoi.';
+    btn.classList.add('hidden');
+  } else if (state === 'ios') {
+    $('#ios-hint').classList.remove('hidden');
+    btn.classList.add('hidden');
+  } else if (state === 'unsupported') {
+    $('#notif-text').textContent = 'Questo browser non supporta le notifiche. Niente paura: la tessera funziona lo stesso!';
+    btn.classList.add('hidden');
+  } else {
+    btn.textContent = 'Attiva le notifiche';
+    btn.className = 'btn';
+    btn.onclick = enablePush;
+  }
+}
+
+async function enablePush() {
+  const btn = $('#enable-push');
+  btn.disabled = true;
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return setNotifState(perm === 'denied' ? 'denied' : 'off');
+    const reg = await navigator.serviceWorker.ready;
+    const { publicKey } = await api('/api/vapid');
+    const sub = (await reg.pushManager.getSubscription())
+      || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) }));
+    await api('/api/me/push', { token, method: 'POST', body: sub.toJSON() });
+    setNotifState('on');
+    toast('Notifiche attive 🔔');
+  } catch (err) {
+    console.error(err);
+    toast('Non siamo riusciti ad attivare le notifiche');
+    setNotifState('off');
+  }
+}
+
+async function initNotifications() {
+  if (!pushSupported) return setNotifState(isIOS && !standalone ? 'ios' : 'unsupported');
+  if (Notification.permission === 'denied') return setNotifState('denied');
+  if (Notification.permission === 'granted') {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      // Ri-sincronizza: il browser a volte rinnova l'iscrizione.
+      api('/api/me/push', { token, method: 'POST', body: sub.toJSON() }).catch(() => {});
+      return setNotifState('on');
+    }
+  }
+  setNotifState('off');
+}
+initNotifications();
+
+// Android/Chrome: proposta di installazione.
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvent = e;
+  $('#install').classList.remove('hidden');
+});
+$('#install').addEventListener('click', async () => {
+  if (!installEvent) return;
+  installEvent.prompt();
+  await installEvent.userChoice;
+  installEvent = null;
+  $('#install').classList.add('hidden');
+});
+
+// ---------------------------------------------------------------- preferenze
+
+$('#newsOptIn').addEventListener('change', async (e) => {
+  await api('/api/me/prefs', { token, method: 'POST', body: { newsOptIn: e.target.checked } });
+  toast(e.target.checked ? 'Ti terremo aggiornato 🙂' : 'Niente novità, solo omaggi e compleanno');
+});
+
+$('#delete').addEventListener('click', async () => {
+  if (!confirm('Vuoi davvero cancellare la tessera? Timbri e omaggi andranno persi.')) return;
+  await api('/api/me', { token, method: 'DELETE' });
+  const sub = await navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()).catch(() => null);
+  await sub?.unsubscribe().catch(() => {});
+  localStorage.removeItem('pw_token');
+  location.replace('/');
+});

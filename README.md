@@ -1,0 +1,69 @@
+# ☕ Pelle Wallet
+
+Tessera fedeltà digitale per il bar ristorante **Al Pellegrino**: niente app da scaricare,
+si apre dal telefono e si aggiunge alla schermata Home come un'app.
+
+## Cosa fa
+
+- **Iscrizione con QR**: un poster al bancone porta alla pagina di iscrizione
+  (nome, e se si vuole compleanno ed email). **Il primo caffè è offerto** (valido 30 giorni).
+- **Ogni 10 caffè uno è gratis**: il cliente mostra il QR della sua tessera e il barista
+  lo inquadra dal telefono del bancone (`/staff`) e preme **+1 caffè**. La tessera del cliente
+  si aggiorna da sola.
+- **Compleanno**: la mattina del compleanno (dalle 9) arriva la notifica
+  “Buon compleanno! Oggi il caffè te lo offriamo noi” e un caffè omaggio valido 7 giorni.
+- **Novità**: dal pannello `/admin` i proprietari mandano una notifica (es. “Venerdì serata
+  gnocco fritto”) solo a chi l'ha accettata. Sono vietati due invii in meno di 3 giorni, salvo conferma.
+  Le novità restano visibili 30 giorni nella tessera anche per chi non ha le notifiche.
+- **Rispetto per i clienti**: il compleanno senza anno, le novità facoltative e disattivabili, e un pulsante
+  per cancellare la tessera e tutti i dati.
+
+## Pagine
+
+| Indirizzo   | Per chi        | A cosa serve                                                        |
+|-------------|----------------|---------------------------------------------------------------------|
+| `/`         | clienti        | iscrizione                                                          |
+| `/card`     | clienti        | la tessera: timbri, omaggi, QR, notifiche                           |
+| `/staff`    | bancone (PIN)  | scanner QR, timbri, riscatto omaggi                                 |
+| `/admin`    | proprietari    | statistiche, invio novità, clienti, link per recuperare una tessera |
+| `/poster`   | proprietari    | poster A5 da stampare con il QR di iscrizione                       |
+| `/privacy`  | tutti          | informativa (**bozza da completare**)                               |
+
+## Avvio in locale
+
+Serve Node 22.13 o più recente (usa il database SQLite integrato in Node).
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Apri http://localhost:3000. In sviluppo i PIN sono `1234` (staff) e `9999` (admin).
+
+## Messa online
+
+Notifiche e fotocamera funzionano **solo in HTTPS**. Con Docker e Traefik:
+
+```bash
+cp .env.example .env   # compila dominio e PIN
+```
+
+```bash
+docker compose up -d --build
+```
+
+Il database e le chiavi delle notifiche stanno in `./data`: è l'unica cosa da salvare nei backup.
+
+## Note
+
+- **iPhone**: le notifiche web funzionano da iOS 16.4 in poi e solo se la tessera è stata
+  aggiunta alla schermata Home. La pagina lo spiega al cliente.
+- **Cambio telefono**: dal pannello admin si cerca il cliente e si copia il link della sua
+  tessera da mandargli su WhatsApp.
+- **Furbetti**: chiunque può iscriversi più volte per avere più caffè di benvenuto. Il barista vede
+  “Cliente dal…” e il caffè di benvenuto, quindi se ne accorge facilmente.
+- **Google/Apple Wallet**: un vero pass Wallet richiede un account issuer Google (gratuito, con
+  approvazione) e uno sviluppatore Apple (99 $/anno). È un'aggiunta possibile in futuro sopra questa base.
