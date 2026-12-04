@@ -1,0 +1,28 @@
+# Compose per kingwin: copiato in /srv/apps/pellewallet/docker-compose.yml da deploy/kingwin.sh.
+# Regole della piattaforma: niente "ports:", solo Traefik sulla rete edge, router con nome univoco.
+services:
+  pellewallet:
+    build: ./app
+    image: pellewallet:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+    volumes:
+      - data:/data          # database SQLite + chiavi delle notifiche: da salvare nei backup
+    networks: [edge]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=edge
+      - traefik.http.routers.pellewallet.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.pellewallet.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.pellewallet.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.pellewallet.loadbalancer.server.port=3000
+
+volumes:
+  data:
+
+networks:
+  edge:
+    external: true

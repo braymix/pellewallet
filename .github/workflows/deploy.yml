@@ -1,0 +1,50 @@
+name: deploy
+
+# Ogni push su master viene controllato e messo online su kingwin.
+# Configurazione nel repo GitHub (Settings → Secrets and variables → Actions):
+#   secret   DEPLOY_SSH_KEY  chiave privata dell'utente deploy (la stessa di Viking Island)
+#   variable APP_DOMAIN      dominio dell'app, es. caffe.tuodominio.it
+# Finché APP_DOMAIN non è impostata il deploy viene saltato (i controlli girano comunque).
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-kingwin
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Il server parte e risponde
+        run: |
+          PORT=3100 DATA_DIR=$RUNNER_TEMP/data npm start &
+          for i in $(seq 1 20); do curl -fsS localhost:3100/api/config && exit 0; sleep 1; done
+          exit 1
+
+  deploy:
+    needs: check
+    if: vars.APP_DOMAIN != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: kingwin
+      url: https://${{ vars.APP_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chiave SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/kingwin
+          chmod 600 ~/.ssh/kingwin
+          ssh-keyscan -H 185.91.127.214 >> ~/.ssh/known_hosts
+      - name: Deploy su kingwin
+        run: SSH_KEY=~/.ssh/kingwin deploy/kingwin.sh "${{ vars.APP_DOMAIN }}"

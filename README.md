@@ -43,19 +43,31 @@ npm run dev
 
 Apri http://localhost:3000. In sviluppo i PIN sono `1234` (staff) e `9999` (admin).
 
-## Messa online
+## Messa online (kingwin)
 
-Notifiche e fotocamera funzionano **solo in HTTPS**. Con Docker e Traefik:
+Notifiche e fotocamera funzionano **solo in HTTPS**, quindi serve un dominio o sottodominio
+con un record A verso `185.91.127.214`.
+
+**La prima volta**, dal Mac nella cartella del repo (usa la chiave `~/.ssh/vikiland_deploy`):
 
 ```bash
-cp .env.example .env   # compila dominio e PIN
+deploy/kingwin.sh caffe.tuodominio.it
 ```
 
-```bash
-docker compose up -d --build
-```
+Lo script controlla il DNS, copia il codice in `/srv/apps/pellewallet`, crea il `.env`
+(generando e mostrando i PIN), fa la build e aspetta che il sito risponda in HTTPS.
+Se la nuova versione non parte entro 2 minuti, torna da sola alla precedente.
 
-Il database e le chiavi delle notifiche stanno in `./data`: è l'unica cosa da salvare nei backup.
+**Autodeploy**: ogni push su `master` lancia `.github/workflows/deploy.yml`, che fa un
+controllo e poi esegue lo stesso script. Nel repo GitHub (Settings → Secrets and variables → Actions) servono:
+
+- secret `DEPLOY_SSH_KEY`: la chiave privata dell'utente `deploy` (la stessa di Viking Island);
+- variable `APP_DOMAIN`: il dominio (es. `caffe.tuodominio.it`).
+
+Finché `APP_DOMAIN` non c'è, il deploy viene saltato. Per rilanciarlo a mano: Actions → deploy → Run workflow.
+
+Il database e le chiavi delle notifiche stanno nel volume Docker `pellewallet_data`: va salvato nei backup
+(lo script `backup.sh` della piattaforma copre i Postgres, non questo SQLite).
 
 ## Note
 
