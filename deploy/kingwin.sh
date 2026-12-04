@@ -27,7 +27,7 @@ echo "3/5 Copio il codice in $DIR/app…"
 ssh_ "mkdir -p $DIR/app"
 rsync -az --delete --exclude node_modules --exclude data --exclude .git --exclude .env \
   -e "ssh -i $KEY" ./ "$HOST:$DIR/app/"
-ssh_ "cp $DIR/app/deploy/docker-compose.kingwin.yml $DIR/docker-compose.yml"
+ssh_ "cp $DIR/app/deploy/docker-compose.kingwin.yml $DIR/docker-compose.yml && install -m 755 $DIR/app/deploy/backup.sh $DIR/backup.sh"
 
 echo "4/5 Configurazione (.env)…"
 ssh_ DOMAIN="$DOMAIN" DIR="$DIR" CI="${CI:-}" bash -s <<'REMOTE'

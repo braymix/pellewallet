@@ -67,8 +67,17 @@ controllo e poi esegue lo stesso script. Nel repo GitHub (Settings → Secrets a
 
 Finché `APP_DOMAIN` non c'è, il deploy viene saltato. Per rilanciarlo a mano: Actions → deploy → Run workflow.
 
-Il database e le chiavi delle notifiche stanno nel volume Docker `pellewallet_data`: va salvato nei backup
-(lo script `backup.sh` della piattaforma copre i Postgres, non questo SQLite).
+Il database (con le chiavi delle notifiche e dei QR) sta nel volume Docker `pellewallet_data`. Ogni notte alle 3
+`/srv/platform/bin/backup.sh` lancia `deploy/backup.sh` e salva una copia coerente in
+`/srv/backups/pellewallet-AAAA-MM-GG-HHMM.dump.gz` (14 giorni). Per ripristinare:
+
+```bash
+cd /srv/apps/pellewallet && docker compose stop pellewallet
+gzip -dc /srv/backups/pellewallet-….dump.gz > /tmp/restore.db
+docker run --rm -v pellewallet_data:/data -v /tmp/restore.db:/r.db alpine \
+  sh -c 'rm -f /data/pellewallet.db-wal /data/pellewallet.db-shm && cp /r.db /data/pellewallet.db && chown 1000:1000 /data/pellewallet.db'
+docker compose start pellewallet && rm /tmp/restore.db
+```
 
 ## Note
 
