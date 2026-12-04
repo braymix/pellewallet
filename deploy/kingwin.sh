@@ -37,8 +37,9 @@ docker network inspect edge >/dev/null 2>&1 || { echo "   ✗ rete Docker 'edge'
 
 # Nomi di entrypoint e certresolver presi dal modello della piattaforma.
 tpl=/srv/apps/_template/docker-compose.yml
-ep=$(grep -oE 'entrypoints=[A-Za-z0-9_-]+' "$tpl" 2>/dev/null | head -n1 | cut -d= -f2 || true)
-cr=$(grep -oE 'certresolver=[A-Za-z0-9_-]+' "$tpl" 2>/dev/null | head -n1 | cut -d= -f2 || true)
+# Il template usa la forma "chiave: valore", ma accettiamo anche "chiave=valore".
+ep=$(grep -oE 'entrypoints(=|: *)[A-Za-z0-9_-]+' "$tpl" 2>/dev/null | head -n1 | sed -E 's/.*(=|: *)//' || true)
+cr=$(grep -oE 'certresolver(=|: *)[A-Za-z0-9_-]+' "$tpl" 2>/dev/null | head -n1 | sed -E 's/.*(=|: *)//' || true)
 
 if [ ! -f .env ]; then
   staff=$(shuf -i 1000-9999 -n1)
