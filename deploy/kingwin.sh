@@ -42,7 +42,7 @@ ep=$(grep -oE 'entrypoints(=|: *)[A-Za-z0-9_-]+' "$tpl" 2>/dev/null | head -n1 |
 cr=$(grep -oE 'certresolver(=|: *)[A-Za-z0-9_-]+' "$tpl" 2>/dev/null | head -n1 | sed -E 's/.*(=|: *)//' || true)
 
 if [ ! -f .env ]; then
-  staff=$(shuf -i 1000-9999 -n1)
+  staff=$(shuf -i 100000-999999 -n1)
   admin=$(shuf -i 100000-999999 -n1)
   cat > .env <<ENV
 DOMAIN=$DOMAIN

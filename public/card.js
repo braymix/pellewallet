@@ -49,6 +49,10 @@ function render(data) {
   }
 
   $('#code').textContent = data.code.replace(/(.{4})/, '$1 ');
+  $('#save-form').classList.toggle('hidden', data.hasPassword);
+  $('#saved').classList.toggle('hidden', !data.hasPassword);
+  if (data.hasPassword) $('#saved-email').textContent = data.email;
+  else if (!prev && data.email) $('#save-email').value = data.email;
   $('#newsOptIn').checked = data.newsOptIn;
   $('#stats').textContent = `Con noi dal ${fmtDate(data.memberSince, { day: 'numeric', month: 'long', year: 'numeric' })} · ${data.totalStamps} caffè timbrati`;
 
@@ -83,9 +87,20 @@ async function refresh() {
   }
 }
 
-// Il QR richiede il token nell'header: lo carichiamo come blob.
-fetch('/api/me/qr.svg', { headers: { 'x-card-token': token } })
-  .then((r) => r.blob()).then((b) => ($('#qr').src = URL.createObjectURL(b)));
+// Il QR richiede il token nell'header: lo carichiamo come blob. Il server lo firma con l'ora
+// e vale 90 secondi, quindi lo rinnoviamo ogni 30 (uno screenshot smette presto di funzionare).
+async function loadQr() {
+  try {
+    const r = await fetch('/api/me/qr.svg', { headers: { 'x-card-token': token }, cache: 'no-store' });
+    if (!r.ok) return;
+    const old = $('#qr').src;
+    $('#qr').src = URL.createObjectURL(await r.blob());
+    if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+  } catch { /* offline: resta il QR precedente */ }
+}
+loadQr();
+setInterval(() => document.visibilityState === 'visible' && loadQr(), 30_000);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && loadQr());
 
 await refresh();
 if (location.hash === '#news') $('#news').scrollIntoView({ behavior: 'smooth' });
@@ -180,6 +195,22 @@ $('#install').addEventListener('click', async () => {
   await installEvent.userChoice;
   installEvent = null;
   $('#install').classList.add('hidden');
+});
+
+// ---------------------------------------------------------------- email e password
+
+$('#save-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = e.submitter;
+  $('#save-err').textContent = '';
+  btn.disabled = true;
+  try {
+    await api('/api/me/credentials', { token, method: 'POST', body: { email: $('#save-email').value, password: $('#save-password').value } });
+    $('#save-password').value = '';
+    toast('Tessera salvata 🔒');
+    await refresh();
+  } catch (err) { $('#save-err').textContent = err.message; }
+  btn.disabled = false;
 });
 
 // ---------------------------------------------------------------- preferenze

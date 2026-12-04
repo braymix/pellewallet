@@ -37,6 +37,10 @@
     <label for="email">Email <span class="muted small">(facoltativa)</span></label>
     <input id="email" name="email" type="email" autocomplete="email" maxlength="120" placeholder="per ritrovare la tessera se cambi telefono">
 
+    <label for="password">Password <span class="muted small">(facoltativa)</span></label>
+    <input id="password" name="password" type="password" autocomplete="new-password" minlength="6" maxlength="200" placeholder="almeno 6 caratteri">
+    <p class="muted small" style="margin-top:6px">Con email e password ritrovi la tessera anche su un altro telefono.</p>
+
     <label class="check"><input id="newsOptIn" type="checkbox" checked>
       <span>Avvisami delle novità del bar e del ristorante. Poche e solo quelle belle, promesso.</span></label>
     <label class="check"><input id="privacy" type="checkbox" required>
@@ -45,6 +49,7 @@
     <button class="btn" type="submit">Crea la mia tessera</button>
     <div id="err" class="error" role="alert"></div>
   </form>
+  <p class="center small">Hai cambiato telefono? <a href="/recover">Recupera la tessera</a></p>
 </main>
 <script type="module">
   import { $, api, loadConfig, registerSW } from '/common.js';
@@ -64,11 +69,14 @@
     const day = $('#birthDay').value, month = $('#birthMonth').value;
     if (!$('#name').value.trim()) return ($('#err').textContent = 'Scrivi il tuo nome 🙂');
     if (!!day !== !!month) return ($('#err').textContent = 'Del compleanno servono sia giorno che mese');
+    const password = $('#password').value;
+    if (password && !$('#email').value.trim()) return ($('#err').textContent = "Per usare la password serve anche l'email");
+    if (password && password.length < 6) return ($('#err').textContent = 'La password deve avere almeno 6 caratteri');
     if (!$('#privacy').checked) return ($('#err').textContent = "Serve la spunta sull'informativa privacy");
     btn.disabled = true;
     try {
       const { token } = await api('/api/signup', { method: 'POST', body: {
-        name: $('#name').value, email: $('#email').value,
+        name: $('#name').value, email: $('#email').value, password,
         birthDay: day || null, birthMonth: month || null,
         newsOptIn: $('#newsOptIn').checked, privacy: true,
       }});

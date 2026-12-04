@@ -94,9 +94,10 @@ $('#manual').addEventListener('submit', (e) => {
 // ---------------------------------------------------------------- cliente
 
 async function lookup(raw) {
-  const code = raw.toUpperCase().replace(/^PW:/, '').replace(/[^A-Z0-9]/g, '');
+  // Il QR va al server intero (codice + firma a tempo); un codice digitato a mano solo ripulito.
+  const text = /^PW:/i.test(raw) ? raw.trim() : raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
   try {
-    renderCustomer(await api(`/api/staff/customer/${code}`));
+    renderCustomer(await api(`/api/staff/customer/${encodeURIComponent(text)}`));
     $('#manual-code').value = '';
   } catch (err) {
     toast(err.status === 401 ? 'Sessione scaduta' : err.message);
@@ -106,6 +107,8 @@ async function lookup(raw) {
 }
 
 function renderCustomer(c) {
+  // Timbri e riscatti non ripetono la scansione: teniamo l'esito della prima lettura.
+  c.scanVerified ??= current?.code === c.code ? current.scanVerified : false;
   current = c;
   show('customer');
   $('#c-name').textContent = c.name;
@@ -114,11 +117,16 @@ function renderCustomer(c) {
   $('#c-meta').textContent = `Cliente dal ${fmtDate(c.memberSince, { day: 'numeric', month: 'short', year: 'numeric' })} · ${c.totalStamps} caffè in tutto`;
   $('#c-badges').innerHTML = c.birthdayToday ? '<span class="badge">🎂 Oggi è il suo compleanno!</span>' : '';
 
-  const warn = $('#c-warn');
+  const warnings = [];
+  if (!c.scanVerified) {
+    warnings.push('⚠️ Codice scritto a mano o QR vecchio: controlla che la persona sia davvero quella della tessera.');
+  }
   if (c.lastStampSecondsAgo !== null && c.lastStampSecondsAgo < 120) {
-    warn.textContent = `⚠️ Timbrato ${c.lastStampSecondsAgo < 60 ? 'pochi secondi' : 'un minuto'} fa — stai attento a non timbrare due volte.`;
-    warn.classList.remove('hidden');
-  } else warn.classList.add('hidden');
+    warnings.push(`⚠️ Timbrato ${c.lastStampSecondsAgo < 60 ? 'pochi secondi' : 'un minuto'} fa — stai attento a non timbrare due volte.`);
+  }
+  const warn = $('#c-warn');
+  warn.textContent = warnings.join(' ');
+  warn.classList.toggle('hidden', !warnings.length);
 
   const box = $('#c-rewards');
   box.replaceChildren();

@@ -64,6 +64,21 @@
     <div id="news-list"></div>
   </section>
 
+  <section class="panel" id="save">
+    <h2>🔒 Non perdere la tessera</h2>
+    <form id="save-form" class="hidden" novalidate>
+      <p class="muted">Aggiungi email e password: se cambi telefono o cancelli il browser, la ritrovi con i tuoi timbri.</p>
+      <label for="save-email">Email</label>
+      <input id="save-email" type="email" autocomplete="email" maxlength="120">
+      <label for="save-password">Password <span class="muted small">(almeno 6 caratteri)</span></label>
+      <input id="save-password" type="password" autocomplete="new-password" minlength="6" maxlength="200">
+      <button class="btn" style="margin-top:14px">Salva la tessera</button>
+      <div id="save-err" class="error" role="alert"></div>
+    </form>
+    <p id="saved" class="muted hidden">✅ Tessera protetta. Da un altro telefono la ritrovi con <strong id="saved-email"></strong>
+      e la tua password, dalla pagina <a href="/recover">Recupera la tessera</a>.</p>
+  </section>
+
   <section class="panel">
     <h2>Preferenze</h2>
     <label class="check"><input type="checkbox" id="newsOptIn">

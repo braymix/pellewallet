@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5a3320">
+  <title>Recupera la tessera — {biz}</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz>Al Pellegrino</span></div>
+
+  <h1>Recupera la tessera</h1>
+  <p class="muted">Usa l'email e la password che hai scelto per la tessera: ritrovi timbri e omaggi.</p>
+
+  <form id="recover" class="panel" novalidate>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" maxlength="120" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" maxlength="200" required>
+    <button class="btn" type="submit" style="margin-top:14px">Recupera</button>
+    <div id="err" class="error" role="alert"></div>
+  </form>
+
+  <p class="muted small">Password dimenticata, o non l'avevi impostata? Chiedi al bancone: possono mandarti
+    il link della tua tessera.</p>
+  <p class="center small"><a href="/">Non hai una tessera? Creala</a></p>
+</main>
+<script type="module">
+  import { $, api, loadConfig, registerSW } from '/common.js';
+
+  registerSW();
+  loadConfig();
+
+  $('#recover').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.submitter;
+    $('#err').textContent = '';
+    btn.disabled = true;
+    try {
+      const { token } = await api('/api/recover', { method: 'POST', body: { email: $('#email').value, password: $('#password').value } });
+      localStorage.setItem('pw_token', token);
+      location.href = `/card?t=${encodeURIComponent(token)}`;
+    } catch (err) {
+      $('#err').textContent = err.message;
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

@@ -7,7 +7,9 @@ import { config } from './src/config.js';
 import { db, tx, getSetting, setSetting, addReward, logEvent, activeRewards } from './src/db.js';
 import { initPush, getPublicKey, sendToCustomer, sendToSubs } from './src/push.js';
 import { startScheduler } from './src/birthday.js';
-import { generateCode, generateToken, normalizeCode, nowInTz, REWARD_LABELS, firstName, safeEqual } from './src/util.js';
+import {
+  generateCode, generateToken, normalizeCode, nowInTz, REWARD_LABELS, firstName, safeEqual, hashPassword, verifyPassword,
+} from './src/util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -27,7 +29,10 @@ if (!SESSION_SECRET) {
 const SESSION_DAYS = { staff: 180, admin: 30 };
 const secureCookie = config.publicUrl.startsWith('https://') ? '; Secure' : '';
 
-const sign = (v) => crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('base64url');
+// La firma dipende anche dai PIN: cambiandone uno nel .env si chiudono tutte le sessioni aperte
+// (es. un dipendente che se ne va col telefono ancora loggato).
+const SESSION_KEY = crypto.createHash('sha256').update(`${SESSION_SECRET}|${config.staffPin}|${config.adminPin}`).digest();
+const sign = (v) => crypto.createHmac('sha256', SESSION_KEY).update(v).digest('base64url');
 
 function parseCookies(req) {
   const out = {};
@@ -59,22 +64,47 @@ const requireRole = (...roles) => (req, res, next) => {
   res.status(401).json({ error: 'Accesso richiesto' });
 };
 
-// Limite ai tentativi di PIN: 6 errori per IP ogni 15 minuti.
-const loginFails = new Map();
+// Limitatore in memoria: al massimo `max` eventi per chiave in una finestra di `windowMs`.
+function makeLimiter(max, windowMs) {
+  const hits = new Map();
+  return {
+    blocked(key) {
+      const r = hits.get(key);
+      return !!r && r.until > Date.now() && r.count >= max;
+    },
+    hit(key) {
+      const now = Date.now();
+      if (hits.size > 10_000) for (const [k, r] of hits) if (r.until < now) hits.delete(k);
+      const r = hits.get(key);
+      if (!r || r.until < now) hits.set(key, { count: 1, until: now + windowMs });
+      else r.count++;
+    },
+    reset(key) { hits.delete(key); },
+  };
+}
+
+// Chiave per IP: per IPv6 si usa la /64, perché chi ne ha una può cambiare indirizzo a piacere.
+function ipKey(req) {
+  const ip = String(req.ip || '').replace(/^::ffff:/, '');
+  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+}
+
+// Tentativi di PIN: 6 errori per IP ogni 15 minuti, e in tutto non più di 20 l'ora per ruolo,
+// così nemmeno chi ha molti IP può provare tutti i PIN. Le sessioni già aperte non ne risentono.
+const pinFailsByIp = makeLimiter(6, 15 * 60_000);
+const pinFailsByRole = makeLimiter(20, 60 * 60_000);
 function loginHandler(role, pin) {
   return (req, res) => {
-    const key = req.ip;
-    const now = Date.now();
-    const rec = loginFails.get(key);
-    if (rec && rec.until > now && rec.count >= 6) {
+    const key = ipKey(req);
+    if (pinFailsByIp.blocked(key) || pinFailsByRole.blocked(role)) {
       return res.status(429).json({ error: 'Troppi tentativi, riprova tra qualche minuto' });
     }
     if (!safeEqual(String(req.body?.pin ?? ''), pin)) {
-      const fresh = !rec || rec.until < now;
-      loginFails.set(key, { count: fresh ? 1 : rec.count + 1, until: fresh ? now + 15 * 60_000 : rec.until });
+      pinFailsByIp.hit(key);
+      pinFailsByRole.hit(role);
       return res.status(401).json({ error: 'PIN errato' });
     }
-    loginFails.delete(key);
+    pinFailsByIp.reset(key);
     setSession(res, role);
     res.json({ ok: true, role });
   };
@@ -128,30 +158,73 @@ function cleanText(v, max) {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 }
 
+const signupsByIp = makeLimiter(20, 60 * 60_000);
+const MIN_PASSWORD = 6;
+const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+/** Controlla email e password facoltative; restituisce un messaggio d'errore o null. */
+function credentialsError(email, password, exceptId = 0) {
+  if (email && !validEmail(email)) return 'Email non valida';
+  if (!password) return null;
+  if (!email) return "Per usare la password serve anche l'email";
+  if (password.length < MIN_PASSWORD) return `La password deve avere almeno ${MIN_PASSWORD} caratteri`;
+  if (password.length > 200) return 'Password troppo lunga';
+  const taken = db.prepare('SELECT 1 FROM customers WHERE email = ? AND password_hash IS NOT NULL AND id <> ?').get(email, exceptId);
+  if (taken) return "C'è già una tessera protetta con questa email: usa \"Recupera la tessera\"";
+  return null;
+}
+
 app.post('/api/signup', (req, res) => {
   const b = req.body || {};
   const name = cleanText(b.name, 60);
   const email = cleanText(b.email, 120).toLowerCase() || null;
+  const password = typeof b.password === 'string' ? b.password : '';
   const month = b.birthMonth ? Number(b.birthMonth) : null;
   const day = b.birthDay ? Number(b.birthDay) : null;
 
+  if (signupsByIp.blocked(ipKey(req))) return res.status(429).json({ error: 'Troppe iscrizioni da questa rete, riprova più tardi' });
   if (!name) return res.status(400).json({ error: 'Scrivi il tuo nome' });
   if (!b.privacy) return res.status(400).json({ error: "Serve l'accettazione dell'informativa privacy" });
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Email non valida' });
+  const credErr = credentialsError(email, password);
+  if (credErr) return res.status(400).json({ error: credErr });
   if ((month || day) && !validBirthday(month, day)) return res.status(400).json({ error: 'Data di compleanno non valida' });
+  signupsByIp.hit(ipKey(req));
 
   const token = generateToken();
   const customer = tx(() => {
     let code;
     do code = generateCode(); while (db.prepare('SELECT 1 FROM customers WHERE code = ?').get(code));
     const { lastInsertRowid: id } = db.prepare(`
-      INSERT INTO customers (token, code, name, email, birth_month, birth_day, news_opt_in)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(token, code, name, email, month, day, b.newsOptIn ? 1 : 0);
+      INSERT INTO customers (token, code, name, email, password_hash, birth_month, birth_day, news_opt_in)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(token, code, name, email, password ? hashPassword(password) : null, month, day, b.newsOptIn ? 1 : 0);
     logEvent(id, 'signup');
     addReward(id, 'welcome', config.welcomeRewardDays);
     return { id, code };
   });
   res.status(201).json({ token, code: customer.code });
+});
+
+// Recupero della tessera su un altro telefono con email e password.
+const recoverByIp = makeLimiter(10, 15 * 60_000);
+const recoverByEmail = makeLimiter(10, 60 * 60_000);
+const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
+
+app.post('/api/recover', (req, res) => {
+  const email = cleanText(req.body?.email, 120).toLowerCase();
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!email || !password) return res.status(400).json({ error: 'Scrivi email e password' });
+  if (recoverByIp.blocked(ipKey(req)) || recoverByEmail.blocked(email)) {
+    return res.status(429).json({ error: 'Troppi tentativi, riprova tra un po\'' });
+  }
+  const c = db.prepare('SELECT id, token, password_hash FROM customers WHERE email = ? AND password_hash IS NOT NULL').get(email);
+  // Verifica anche quando l'email non esiste, così i tempi di risposta non rivelano chi è iscritto.
+  if (!verifyPassword(password, c?.password_hash ?? DUMMY_HASH) || !c) {
+    recoverByIp.hit(ipKey(req));
+    recoverByEmail.hit(email);
+    return res.status(401).json({ error: 'Email o password sbagliate' });
+  }
+  logEvent(c.id, 'recover');
+  res.json({ token: c.token });
 });
 
 function validBirthday(m, d) {
@@ -182,15 +255,54 @@ app.get('/api/me', requireCustomer, (req, res) => {
     totalStamps: c.total_stamps,
     newsOptIn: !!c.news_opt_in,
     hasBirthday: !!c.birth_month,
+    email: c.email,
+    hasPassword: !!c.password_hash,
     memberSince: c.created_at,
     rewards: activeRewards(c.id).map(formatReward),
     news,
   });
 });
 
+// Il QR della tessera contiene codice, ora e firma: vale QR_TTL secondi, così uno screenshot
+// passato a un amico (o una foto rubata al bancone) smette presto di funzionare.
+let QR_SECRET = getSetting('qr_secret');
+if (!QR_SECRET) {
+  QR_SECRET = crypto.randomBytes(32).toString('hex');
+  setSetting('qr_secret', QR_SECRET);
+}
+const QR_TTL = 90;
+const qrSig = (code, ts36) => crypto.createHmac('sha256', QR_SECRET).update(`${code}.${ts36}`).digest('base64url').slice(0, 12);
+
+/** Legge ciò che arriva dallo scanner o dalla tastiera dello staff. */
+function parseScan(raw) {
+  const m = /^PW:([A-Z0-9]+)\.([a-z0-9]+)\.([\w-]+)$/i.exec(String(raw || '').trim());
+  if (!m) return { code: normalizeCode(raw), verified: false }; // codice digitato o vecchio QR fisso
+  const code = m[1].toUpperCase();
+  const ts36 = m[2].toLowerCase();
+  if (!safeEqual(m[3], qrSig(code, ts36))) return { error: 'QR non valido' };
+  if (Math.abs(Date.now() / 1000 - parseInt(ts36, 36)) > QR_TTL) {
+    return { error: 'QR scaduto: chiedi al cliente di riaprire la tessera (niente screenshot)' };
+  }
+  return { code, verified: true };
+}
+
 app.get('/api/me/qr.svg', requireCustomer, async (req, res) => {
-  const svg = await QRCode.toString(`PW:${req.customer.code}`, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#2a160c', light: '#ffffff' } });
-  res.type('image/svg+xml').set('Cache-Control', 'private, max-age=86400').send(svg);
+  const code = req.customer.code;
+  const ts36 = Math.floor(Date.now() / 1000).toString(36);
+  const svg = await QRCode.toString(`PW:${code}.${ts36}.${qrSig(code, ts36)}`, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#2a160c', light: '#ffffff' } });
+  res.type('image/svg+xml').set('Cache-Control', 'no-store').send(svg);
+});
+
+app.post('/api/me/credentials', requireCustomer, (req, res) => {
+  const c = req.customer;
+  if (c.password_hash) return res.status(409).json({ error: 'La tessera ha già una password' });
+  const email = cleanText(req.body?.email, 120).toLowerCase() || null;
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!email || !password) return res.status(400).json({ error: 'Scrivi email e password' });
+  const credErr = credentialsError(email, password, c.id);
+  if (credErr) return res.status(400).json({ error: credErr });
+  db.prepare('UPDATE customers SET email = ?, password_hash = ? WHERE id = ?').run(email, hashPassword(password), c.id);
+  res.json({ ok: true });
 });
 
 app.post('/api/me/push', requireCustomer, (req, res) => {
@@ -253,8 +365,11 @@ function findByCode(req, res) {
 }
 
 app.get('/api/staff/customer/:code', requireRole('staff'), (req, res) => {
-  const c = findByCode(req, res);
-  if (c) res.json(staffView(c));
+  const scan = parseScan(req.params.code);
+  if (scan.error) return res.status(409).json({ error: scan.error });
+  const c = db.prepare('SELECT * FROM customers WHERE code = ?').get(scan.code);
+  if (!c) return res.status(404).json({ error: 'Tessera non trovata' });
+  res.json({ ...staffView(c), scanVerified: scan.verified });
 });
 
 app.post('/api/staff/customer/:code/stamp', requireRole('staff'), (req, res) => {

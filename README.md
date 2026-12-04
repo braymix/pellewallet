@@ -27,6 +27,7 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
 | `/staff`    | bancone (PIN)  | scanner QR, timbri, riscatto omaggi                                 |
 | `/admin`    | proprietari    | statistiche, invio novità, clienti, link per recuperare una tessera |
 | `/poster`   | proprietari    | poster A5 da stampare con il QR di iscrizione                       |
+| `/recover`  | clienti        | recupero della tessera con email e password                         |
 | `/privacy`  | tutti          | informativa (**bozza da completare**)                               |
 
 ## Avvio in locale
@@ -70,6 +71,13 @@ Il database e le chiavi delle notifiche stanno nel volume Docker `pellewallet_da
 (lo script `backup.sh` della piattaforma copre i Postgres, non questo SQLite).
 
 ## Note
+
+- **Sicurezza**: il QR della tessera è firmato e vale 90 secondi (la pagina lo rinnova ogni 30), quindi uno
+  screenshot passato a un amico non funziona più al bancone. Il codice scritto a mano funziona sempre, ma il
+  bancone vede un avviso di controllare la persona. I PIN hanno un limite di 6 errori per IP ogni 15 minuti e di
+  20 l'ora in totale; cambiare un PIN nel `.env` chiude tutte le sessioni aperte con quel ruolo e con l'altro.
+- **Password facoltativa**: chi la imposta (all'iscrizione o dalla tessera) ritrova la tessera su `/recover`.
+  Le password sono salvate con scrypt. Se la dimentica, il pannello admin copia il link della tessera come prima.
 
 - **iPhone**: le notifiche web funzionano da iOS 16.4 in poi e solo se la tessera è stata
   aggiunta alla schermata Home. La pagina lo spiega al cliente.

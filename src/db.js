@@ -70,6 +70,11 @@ CREATE TABLE IF NOT EXISTS announcements (
 );
 `);
 
+// Migrazioni per i database creati prima delle nuove colonne.
+const customerCols = new Set(db.prepare('PRAGMA table_info(customers)').all().map((c) => c.name));
+if (!customerCols.has('password_hash')) db.exec('ALTER TABLE customers ADD COLUMN password_hash TEXT');
+db.exec('CREATE INDEX IF NOT EXISTS customers_email ON customers(email)');
+
 export function getSetting(key) {
   return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;
 }
