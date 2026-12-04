@@ -43,6 +43,7 @@
     try {
       const { token } = await api('/api/recover', { method: 'POST', body: { email: $('#email').value, password: $('#password').value } });
       localStorage.setItem('pw_token', token);
+      localStorage.removeItem('pw_exited');
       location.href = `/card?t=${encodeURIComponent(token)}`;
     } catch (err) {
       $('#err').textContent = err.message;

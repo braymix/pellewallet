@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#5a3320">
   <title>{biz} — La tua tessera caffè</title>
+  <script>
+    // Se su questo telefono c'è già una tessera, si apre direttamente quella (per crearne un'altra: "Esci").
+    try { if (localStorage.getItem('pw_token')) location.replace('/card'); } catch (e) {}
+  </script>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -13,11 +17,6 @@
 <body>
 <main>
   <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz>Al Pellegrino</span></div>
-
-  <div id="already" class="panel hidden">
-    <p><strong>Hai già una tessera su questo telefono.</strong></p>
-    <a class="btn" href="/card">Apri la mia tessera ☕</a>
-  </div>
 
   <h1>Il primo caffè<br>lo offriamo noi ☕</h1>
   <p class="muted">Crea la tua tessera digitale in 20 secondi: ogni <b data-n>10</b> caffè uno è omaggio,
@@ -56,7 +55,6 @@
 
   registerSW();
   loadConfig().then((cfg) => document.querySelectorAll('[data-n]').forEach((el) => (el.textContent = cfg.stampsForReward)));
-  if (localStorage.getItem('pw_token')) $('#already').classList.remove('hidden');
 
   const months = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
   for (let d = 1; d <= 31; d++) $('#birthDay').add(new Option(d, d));
@@ -81,6 +79,7 @@
         newsOptIn: $('#newsOptIn').checked, privacy: true,
       }});
       localStorage.setItem('pw_token', token);
+      localStorage.removeItem('pw_exited');
       location.href = `/card?t=${encodeURIComponent(token)}&welcome=1`;
     } catch (err) {
       $('#err').textContent = err.message;

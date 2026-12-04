@@ -14,7 +14,11 @@
     (function () {
       var p = new URLSearchParams(location.search);
       var t = p.get('t') || localStorage.getItem('pw_token');
+      // L'icona sulla schermata Home riapre /card?t=… anche dopo "Esci": in quel caso non rientriamo.
+      var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+      if (t && standalone && !localStorage.getItem('pw_token') && localStorage.getItem('pw_exited') === t) t = null;
       if (!t) { location.replace('/'); return; }
+      localStorage.removeItem('pw_exited');
       localStorage.setItem('pw_token', t);
       if (p.get('t') !== t) history.replaceState(null, '', '/card?t=' + encodeURIComponent(t) + location.hash);
       var l = document.createElement('link');
@@ -84,6 +88,7 @@
     <label class="check"><input type="checkbox" id="newsOptIn">
       <span>Ricevi le novità del bar e del ristorante</span></label>
     <p class="muted small" id="stats"></p>
+    <button class="btn ghost small" id="logout">Esci da questo telefono</button>
     <button class="btn danger small" id="delete">Cancella la mia tessera</button>
   </section>
 

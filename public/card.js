@@ -220,6 +220,22 @@ $('#newsOptIn').addEventListener('change', async (e) => {
   toast(e.target.checked ? 'Ti terremo aggiornato 🙂' : 'Niente novità, solo omaggi e compleanno');
 });
 
+// Esci: la tessera resta valida, solo questo telefono la dimentica (e smette di ricevere le notifiche).
+$('#logout').addEventListener('click', async () => {
+  const msg = me?.hasPassword
+    ? `Vuoi uscire dalla tessera su questo telefono? La ritrovi con ${me.email} e la tua password.`
+    : 'Vuoi uscire dalla tessera su questo telefono?\n\nAttenzione: non hai impostato email e password, quindi poi non potrai ritrovarla da solo. Ti conviene prima salvarla qui sopra.';
+  if (!confirm(msg)) return;
+  const sub = await navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()).catch(() => null);
+  if (sub) {
+    await api('/api/me/push', { token, method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  localStorage.removeItem('pw_token');
+  localStorage.setItem('pw_exited', token);
+  location.replace('/');
+});
+
 $('#delete').addEventListener('click', async () => {
   if (!confirm('Vuoi davvero cancellare la tessera? Timbri e omaggi andranno persi.')) return;
   await api('/api/me', { token, method: 'DELETE' });
