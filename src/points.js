@@ -73,6 +73,18 @@ export function migrateToPoints() {
 }
 
 /**
+ * Cancella le tessere senza visite (spese, premi o omaggi usati) da inactiveDeleteMonths mesi,
+ * come promette l'informativa privacy. Punti, movimenti e notifiche se ne vanno con la tessera.
+ */
+export function runInactiveCleanup() {
+  const months = config.inactiveDeleteMonths;
+  if (!months) return 0;
+  const r = db.prepare(`DELETE FROM customers WHERE COALESCE(last_activity_at, created_at) < datetime('now', ?)`).run(`-${months} months`);
+  if (r.changes) console.log(`Privacy: cancellate ${r.changes} tessere inattive da più di ${months} mesi.`);
+  return r.changes;
+}
+
+/**
  * Punti che scadono dopo N mesi senza visite. Due settimane prima arriva un solo avviso.
  */
 export async function runPointsExpiry() {
@@ -95,7 +107,7 @@ export async function runPointsExpiry() {
     });
   }
 
-  const expired = db.prepare(`SELECT id, points FROM customers WHERE points > 0 AND last_activity_at < datetime('now', ?)`).all(limit);
+  const expired = db.prepare(`SELECT id, points FROM customers WHERE points > 0 AND COALESCE(last_activity_at, created_at) < datetime('now', ?)`).all(limit);
   for (const c of expired) {
     tx(() => {
       db.prepare(`INSERT INTO ledger (customer_id, kind, points, label) VALUES (?, 'expire', ?, ?)`)

@@ -14,11 +14,18 @@
       padding: 14mm; box-shadow: var(--shadow); position: relative; overflow: hidden;
     }
     .sheet::before { content: ""; position: absolute; inset: 6mm; border: 1.2mm solid var(--coffee); border-radius: 8mm; }
-    .sheet h1 { font-size: 30pt; margin: 4mm 0 2mm; }
-    .sheet .sub { font-size: 14pt; color: var(--coffee); margin-bottom: 8mm; }
-    .sheet img.qr { width: 72mm; height: 72mm; }
-    .sheet .steps { font-size: 11.5pt; margin-top: 8mm; line-height: 1.6; }
-    .sheet .biz { font-family: Georgia, serif; font-size: 16pt; font-weight: bold; color: var(--coffee); }
+    .sheet h1 { font-size: 27pt; margin: 3mm 0 1.5mm; }
+    .sheet .sub { font-size: 12.5pt; color: var(--coffee); margin-bottom: 5mm; }
+    .sheet img.qr { width: 58mm; height: 58mm; }
+    .sheet .biz { font-family: Georgia, serif; font-size: 15pt; font-weight: bold; color: var(--coffee); }
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin-top: 5mm; width: 100%; }
+    .step { background: var(--paper); border-radius: 4mm; padding: 3mm 2mm; font-size: 9.5pt; line-height: 1.3; }
+    .step b { display: block; font-size: 15pt; margin-bottom: 1mm; }
+    .prizes { display: flex; flex-wrap: wrap; justify-content: center; gap: 2mm 5mm; margin-top: 5mm; font-size: 10.5pt; }
+    .prizes span { white-space: nowrap; }
+    .prizes small { color: var(--muted); }
+    .extra { margin-top: 4mm; font-size: 10.5pt; }
+    .fine { margin-top: 3mm; font-size: 8pt; color: var(--muted); }
     .print { position: fixed; top: 12px; right: 12px; width: auto; }
     @media print { body { background: none; } .sheet { margin: 0; box-shadow: none; } .print { display: none; } }
   </style>
@@ -28,17 +35,32 @@
   <div class="sheet">
     <div class="biz" data-biz></div>
     <h1>Il primo caffè<br>te lo offriamo noi ☕</h1>
-    <div class="sub">Inquadra, iscriviti, e ogni euro speso diventa punti per premi e sconti.</div>
+    <div class="sub">Poi ogni euro speso, al bar e al ristorante, diventa punti.</div>
     <img class="qr" src="/api/signup-qr.svg" alt="QR per iscriversi">
     <div class="steps">
-      📷 Inquadra il codice con la fotocamera<br>
-      📝 Crea la tua tessera in 20 secondi<br>
-      🎂 E al tuo compleanno… sorpresa!
+      <div class="step"><b>📷</b>Inquadra il codice e crea la tessera in 20 secondi</div>
+      <div class="step"><b>📱</b>Quando paghi mostra il QR della tessera</div>
+      <div class="step"><b>🎁</b>Scegli il premio quando vuoi</div>
     </div>
+    <div class="prizes" id="prizes"></div>
+    <div class="extra">🎂 E al tuo compleanno il caffè è offerto da noi!</div>
+    <div class="fine">Niente app da scaricare · niente spam · <span id="rate">1 punto per ogni euro</span></div>
   </div>
   <script type="module">
     import { loadConfig } from '/common.js';
-    loadConfig();
+    // Premi e regole veri, presi dal catalogo: il poster resta giusto anche se cambiano.
+    loadConfig().then((c) => {
+      const box = document.getElementById('prizes');
+      for (const p of c.catalog.slice(0, 5)) {
+        const el = document.createElement('span');
+        el.innerHTML = '<span></span> <small></small>';
+        el.firstChild.textContent = `${p.emoji} ${p.title}`;
+        el.lastChild.textContent = `${p.points} punti`;
+        box.append(el);
+      }
+      const per = c.pointsPerEuro;
+      document.getElementById('rate').textContent = `${per === 1 ? '1 punto' : String(per).replace('.', ',') + ' punti'} per ogni euro`;
+    });
   </script>
 </body>
 </html>

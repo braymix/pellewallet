@@ -2,7 +2,7 @@ import { db, tx, addReward, logEvent } from './db.js';
 import { config } from './config.js';
 import { nowInTz, firstName } from './util.js';
 import { sendToCustomer } from './push.js';
-import { runPointsExpiry } from './points.js';
+import { runPointsExpiry, runInactiveCleanup } from './points.js';
 
 /**
  * Regala il caffè di compleanno a chi compie gli anni oggi (fuso del locale),
@@ -42,6 +42,7 @@ export function startScheduler() {
   const tick = () => {
     runBirthdayCheck().catch((e) => console.error('Errore controllo compleanni', e));
     runPointsExpiry().catch((e) => console.error('Errore scadenza punti', e));
+    try { runInactiveCleanup(); } catch (e) { console.error('Errore pulizia tessere inattive', e); }
   };
   setTimeout(tick, 5_000);
   setInterval(tick, 10 * 60_000);

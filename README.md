@@ -17,6 +17,8 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
   chiede conferma, oltre i 300 € blocca; un errore si annulla entro 10 minuti, poi solo i proprietari.
   Il PIN condiviso `STAFF_PIN` vale solo finché non c'è nessun PIN personale.
 - **Scadenza**: i punti scadono dopo 12 mesi senza visite, con un avviso due settimane prima.
+- **Privacy**: le tessere senza visite da 24 mesi vengono cancellate in automatico (`INACTIVE_DELETE_MONTHS`,
+  0 = mai), come dice l'informativa. L'informativa (`/privacy`) è una bozza: vanno completati i campi tra [parentesi].
 - **Compleanno**: la mattina del compleanno (dalle 9) arriva la notifica
   “Buon compleanno! Oggi il caffè te lo offriamo noi” e un caffè omaggio valido 7 giorni.
 - **Novità**: dal pannello `/admin` i proprietari mandano una notifica (es. “Venerdì serata

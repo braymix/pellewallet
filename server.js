@@ -168,7 +168,14 @@ app.get('/api/session', (req, res) => {
 // ---------------------------------------------------------------- pubblico
 
 app.get('/api/config', (req, res) => {
-  res.json({ businessName: config.businessName, pointsPerEuro: loyaltySettings().pointsPerEuro });
+  const rules = loyaltySettings();
+  res.json({
+    businessName: config.businessName,
+    pointsPerEuro: rules.pointsPerEuro,
+    pointsExpiryMonths: rules.pointsExpiryMonths,
+    inactiveDeleteMonths: config.inactiveDeleteMonths,
+    catalog: activeCatalog(),
+  });
 });
 
 app.get('/api/vapid', (req, res) => res.json({ publicKey: getPublicKey() }));
@@ -242,8 +249,8 @@ app.post('/api/signup', (req, res) => {
     let code;
     do code = generateCode(); while (db.prepare('SELECT 1 FROM customers WHERE code = ?').get(code));
     const { lastInsertRowid: id } = db.prepare(`
-      INSERT INTO customers (token, code, name, email, password_hash, birth_month, birth_day, news_opt_in)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(token, code, name, email, password ? hashPassword(password) : null, month, day, b.newsOptIn ? 1 : 0);
+      INSERT INTO customers (token, code, name, email, password_hash, birth_month, birth_day, news_opt_in, last_activity_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(token, code, name, email, password ? hashPassword(password) : null, month, day, b.newsOptIn ? 1 : 0);
     logEvent(id, 'signup');
     addReward(id, 'welcome', config.welcomeRewardDays);
     return { id, code };
@@ -508,6 +515,7 @@ app.post('/api/staff/reward/:id/redeem', requireRole('staff'), (req, res) => {
                         WHERE id = ? AND redeemed_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))
                         RETURNING customer_id`).get(Number(req.params.id));
   if (!r) return res.status(409).json({ error: 'Omaggio già usato o scaduto' });
+  db.prepare(`UPDATE customers SET last_activity_at = datetime('now') WHERE id = ?`).run(r.customer_id);
   logEvent(r.customer_id, 'redeem');
   res.json(staffView(customerById(r.customer_id)));
 });

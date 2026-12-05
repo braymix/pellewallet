@@ -11,36 +11,71 @@
   <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz></span></div>
   <article class="panel">
     <h1>Informativa privacy</h1>
-    <!-- BOZZA: da completare con i dati reali del titolare e da far rivedere a un consulente. -->
-    <p><strong>Titolare del trattamento:</strong> [Ragione sociale], [indirizzo], P.IVA [numero], email [contatto].</p>
+    <p class="muted small">Tessera fedeltà digitale · ultimo aggiornamento: 5 dicembre 2026</p>
+    <!-- BOZZA: completare i campi tra [parentesi quadre] e farla rivedere a un consulente prima della pubblicazione. -->
+    <p><strong>Titolare del trattamento:</strong> [Ragione sociale], [indirizzo], P.IVA [numero],
+      email [contatto], telefono [numero].</p>
 
     <h2>Quali dati raccogliamo</h2>
-    <p>Il nome che ci indichi, e solo se vuoi: giorno e mese del compleanno (senza anno), email e una password
-      per recuperare la tessera (salvata solo in forma cifrata, nemmeno noi possiamo leggerla).
-      Registriamo inoltre gli importi che paghi al bar e al ristorante (solo il totale, non cosa hai consumato), i punti e gli omaggi della tua tessera e, se le attivi, l'indirizzo tecnico
-      per inviarti le notifiche sul telefono.</p>
-
-    <h2>Perché</h2>
     <ul>
-      <li>Gestire la tessera fedeltà, calcolare i punti e gestire premi e omaggi (esecuzione del servizio che ci chiedi).</li>
-      <li>Farti gli auguri con un caffè offerto per il compleanno, se ce lo indichi.</li>
-      <li>Avvisarti delle novità del bar e del ristorante, solo se hai dato il consenso. Puoi toglierlo quando vuoi dalla tessera.</li>
+      <li><strong>Per creare la tessera:</strong> il nome che ci indichi.</li>
+      <li><strong>Solo se vuoi:</strong> giorno e mese del compleanno (senza anno), email e una password per
+        ritrovare la tessera se cambi telefono. La password è salvata solo in forma cifrata: nemmeno noi possiamo leggerla.</li>
+      <li><strong>Quando usi la tessera:</strong> l'importo totale che paghi al bar o al ristorante, con data e ora e il nome
+        di chi dello staff l'ha registrato, i punti guadagnati e i premi o omaggi che usi.
+        Non registriamo cosa consumi, né come paghi.</li>
+      <li><strong>Se attivi le notifiche:</strong> l'indirizzo tecnico che il tuo browser ci dà per mandartele.</li>
+      <li><strong>Per proteggere il servizio:</strong> l'indirizzo IP, usato solo per qualche minuto e senza salvarlo,
+        per bloccare tentativi ripetuti (ad esempio troppe iscrizioni o password sbagliate).</li>
     </ul>
 
-    <h2>Per quanto tempo</h2>
-    <p>Finché hai la tessera. Le tessere inattive da più di 24 mesi vengono cancellate.</p>
+    <h2>Perché e su quale base</h2>
+    <ul>
+      <li><strong>Gestire la tessera</strong>: calcolare i punti, darti premi e omaggi, farti ritrovare la tessera.
+        È il servizio che ci chiedi iscrivendoti (esecuzione del contratto).</li>
+      <li><strong>Il caffè di compleanno</strong>, se ci dici quando è il tuo compleanno.</li>
+      <li><strong>Le novità del bar e del ristorante</strong>, solo se hai dato il consenso.
+        Puoi toglierlo quando vuoi dalla tessera, senza perdere i punti.</li>
+      <li><strong>Evitare errori e abusi</strong>: sapere chi dello staff ha registrato ogni operazione e poterla
+        correggere (nostro legittimo interesse).</li>
+    </ul>
+    <p>Non usiamo i tuoi acquisti per profilarti né per mandarti pubblicità personalizzata, e non vendiamo i tuoi dati.</p>
 
-    <h2>Con chi li condividiamo</h2>
-    <p>Con nessuno. Le notifiche passano dai servizi push del tuo browser (Google, Apple, Mozilla),
-      che ricevono solo il testo del messaggio.</p>
+    <h2>Chi li vede</h2>
+    <p>I titolari del locale. Lo staff, quando inquadra la tua tessera, vede il nome, i punti e le ultime operazioni.
+      I dati sono su un server gestito per noi in [paese/fornitore del server].
+      Le notifiche passano dai servizi push del tuo browser (Google, Apple, Mozilla), che ricevono solo il testo del messaggio.</p>
+
+    <h2>Per quanto tempo</h2>
+    <ul>
+      <li>I punti scadono dopo <span data-expiry>12 mesi</span> senza visite: due settimane prima ti avvisiamo, se hai le notifiche attive.</li>
+      <li>La tessera e tutti i suoi dati vengono cancellati in automatico dopo <span data-delete>24 mesi</span> senza visite,
+        oppure subito se la cancelli tu.</li>
+      <li>Le copie di sicurezza vengono sovrascritte entro 14 giorni.</li>
+    </ul>
 
     <h2>I tuoi diritti</h2>
-    <p>Puoi cancellare la tessera e tutti i tuoi dati in qualsiasi momento con il pulsante
-      “Cancella la mia tessera”, oppure scriverci per accesso, rettifica o opposizione.
-      Puoi anche rivolgerti al Garante per la protezione dei dati personali.</p>
+    <p>Nella tessera trovi sempre i tuoi punti e i movimenti. Con il pulsante “Cancella la mia tessera” elimini tutti
+      i tuoi dati in qualsiasi momento. Puoi anche scriverci per chiedere accesso, correzione, copia dei dati,
+      limitazione o per opporti al trattamento, e puoi rivolgerti al Garante per la protezione dei dati personali
+      (<a href="https://www.garanteprivacy.it" target="_blank" rel="noopener">garanteprivacy.it</a>).</p>
   </article>
   <p class="center"><a href="javascript:history.back()">← Indietro</a></p>
 </main>
-<script type="module">import { loadConfig } from '/common.js'; loadConfig();</script>
+<script type="module">
+  import { loadConfig } from '/common.js';
+  // Le durate seguono le regole attuali del locale.
+  loadConfig().then((c) => {
+    const months = (n) => `${n} ${n === 1 ? 'mese' : 'mesi'}`;
+    document.querySelectorAll('[data-expiry]').forEach((el) => {
+      if (c.pointsExpiryMonths) el.textContent = months(c.pointsExpiryMonths);
+      else el.closest('li').textContent = 'I punti non scadono.';
+    });
+    document.querySelectorAll('[data-delete]').forEach((el) => {
+      if (c.inactiveDeleteMonths) el.textContent = months(c.inactiveDeleteMonths);
+      else el.closest('li').textContent = 'La tessera e i suoi dati restano finché non la cancelli tu.';
+    });
+  });
+</script>
 </body>
 </html>

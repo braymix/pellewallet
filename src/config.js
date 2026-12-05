@@ -17,6 +17,8 @@ export const config = {
   welcomeRewardDays: num(env.WELCOME_REWARD_DAYS, 30),
   birthdayRewardDays: num(env.BIRTHDAY_REWARD_DAYS, 7),
   announceMinDays: num(env.ANNOUNCE_MIN_DAYS, 3),
+  // Tessere senza visite da tanti mesi vengono cancellate (0 = mai). Lo dice l'informativa privacy.
+  inactiveDeleteMonths: num(env.INACTIVE_DELETE_MONTHS, 24),
   vapidSubject: env.VAPID_SUBJECT || (publicUrl.startsWith('https://') ? publicUrl : 'mailto:admin@example.com'),
 };
 
