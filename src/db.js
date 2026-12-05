@@ -60,6 +60,45 @@ CREATE TABLE IF NOT EXISTS push_subs (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Persone dello staff, ognuna con il proprio PIN (salvato come HMAC, mai in chiaro).
+-- gen cambia quando cambia il PIN o la persona viene disattivata: chiude le sue sessioni.
+CREATE TABLE IF NOT EXISTS staff (
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  pin_key    TEXT NOT NULL UNIQUE,
+  gen        INTEGER NOT NULL DEFAULT 1,
+  active     INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Premi che si possono prendere con i punti, modificabili dai proprietari.
+CREATE TABLE IF NOT EXISTS catalog (
+  id         INTEGER PRIMARY KEY,
+  emoji      TEXT NOT NULL DEFAULT '🎁',
+  title      TEXT NOT NULL,
+  points     INTEGER NOT NULL,
+  active     INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Ogni movimento di punti: spese, premi riscattati, conversione dei timbri, scadenze, correzioni.
+CREATE TABLE IF NOT EXISTS ledger (
+  id           INTEGER PRIMARY KEY,
+  customer_id  INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  kind         TEXT NOT NULL,                -- purchase | redeem | convert | expire | adjust
+  amount_cents INTEGER,                      -- importo pagato (solo purchase)
+  points       INTEGER NOT NULL,             -- positivi o negativi
+  catalog_id   INTEGER,
+  label        TEXT,                         -- premio riscattato o nota della correzione
+  staff_id     INTEGER,
+  staff_name   TEXT,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  voided_at    TEXT,
+  voided_by    TEXT
+);
+CREATE INDEX IF NOT EXISTS ledger_customer ON ledger(customer_id, id);
+CREATE INDEX IF NOT EXISTS ledger_date ON ledger(kind, created_at);
+
 CREATE TABLE IF NOT EXISTS announcements (
   id         INTEGER PRIMARY KEY,
   title      TEXT NOT NULL,
@@ -73,6 +112,9 @@ CREATE TABLE IF NOT EXISTS announcements (
 // Migrazioni per i database creati prima delle nuove colonne.
 const customerCols = new Set(db.prepare('PRAGMA table_info(customers)').all().map((c) => c.name));
 if (!customerCols.has('password_hash')) db.exec('ALTER TABLE customers ADD COLUMN password_hash TEXT');
+if (!customerCols.has('points')) db.exec('ALTER TABLE customers ADD COLUMN points INTEGER NOT NULL DEFAULT 0');
+if (!customerCols.has('last_activity_at')) db.exec('ALTER TABLE customers ADD COLUMN last_activity_at TEXT');
+if (!customerCols.has('points_warned_at')) db.exec('ALTER TABLE customers ADD COLUMN points_warned_at TEXT');
 db.exec('CREATE INDEX IF NOT EXISTS customers_email ON customers(email)');
 
 export function getSetting(key) {

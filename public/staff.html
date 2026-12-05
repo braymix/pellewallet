@@ -11,7 +11,7 @@
 </head>
 <body>
 <main>
-  <div class="brand"><img src="/icons/icon.svg" alt=""><span><span data-biz></span> · Bancone</span></div>
+  <div class="brand"><img src="/icons/icon.svg" alt=""><span><span data-biz></span> · <span id="who">Bancone</span></span></div>
 
   <form id="login" class="panel hidden">
     <h2>Accesso staff</h2>
@@ -34,16 +34,33 @@
     <div class="panel center">
       <div id="c-badges"></div>
       <h1 id="c-name"></h1>
-      <div class="big-count"><span id="c-stamps"></span><span class="muted" style="font-size:1.4rem"> / <span id="c-n"></span></span></div>
+      <div class="big-count"><span id="c-points"></span><span class="muted" style="font-size:1.2rem"> punti</span></div>
       <p class="muted small" id="c-meta"></p>
       <div id="c-warn" class="warn hidden"></div>
-      <button class="btn" id="stamp1" style="font-size:1.3rem;padding:18px">+1 caffè ☕</button>
-      <div class="grid-btns">
-        <button class="btn secondary" id="stamp2">+2</button>
-        <button class="btn ghost" id="unstamp">−1 (errore)</button>
-      </div>
     </div>
+
+    <form class="panel" id="purchase">
+      <label for="amount" style="margin-top:0">Quanto ha pagato?</label>
+      <div class="amount-field"><span>€</span><input id="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>
+      <div class="presets">
+        <button type="button" data-cents="120">1,20</button>
+        <button type="button" data-cents="250">2,50</button>
+        <button type="button" data-cents="500">5</button>
+        <button type="button" data-cents="1000">10</button>
+        <button type="button" data-cents="2500">25</button>
+      </div>
+      <button class="btn" id="add-points" style="font-size:1.2rem;padding:16px;margin-top:12px" disabled>Aggiungi punti</button>
+    </form>
+
     <div id="c-rewards"></div>
+    <div class="panel hidden" id="c-catalog-box">
+      <h2>Premi con i punti</h2>
+      <div id="c-catalog"></div>
+    </div>
+    <div class="panel hidden" id="c-ledger-box">
+      <h2>Ultime operazioni</h2>
+      <div id="c-ledger"></div>
+    </div>
     <button class="btn ghost" id="next">↩︎ Prossimo cliente</button>
   </section>
 

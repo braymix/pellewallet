@@ -11,27 +11,56 @@ if (new URLSearchParams(location.search).get('welcome')) {
 }
 
 const REWARD_EMOJI = { welcome: '🎁', stamps: '☕', birthday: '🎂' };
+const euro = (cents) => (cents / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
 
 function render(data) {
   const prev = me;
   me = data;
   $('#who').textContent = data.name;
+  $('#points').textContent = data.points;
 
-  // Timbri: l'ultimo cerchio è il regalo.
-  const n = data.stampsForReward;
-  const wrap = $('#stamps');
-  wrap.replaceChildren();
-  for (let i = 0; i < n; i++) {
-    const s = document.createElement('div');
-    s.className = 'stamp' + (i < data.stamps ? ' on' : '') + (i === n - 1 ? ' gift' : '');
-    s.textContent = i < data.stamps ? '☕' : i === n - 1 ? '🎁' : '';
-    if (prev && i >= prev.stamps && i < data.stamps) s.classList.add('pop');
-    wrap.append(s);
+  // Barra verso il prossimo premio non ancora raggiunto.
+  const next = data.catalog.find((i) => i.points > data.points);
+  if (next) {
+    const prevStep = [...data.catalog].reverse().find((i) => i.points <= data.points)?.points ?? 0;
+    $('#bar').style.width = `${Math.max(4, ((data.points - prevStep) / (next.points - prevStep)) * 100)}%`;
+    $('#progress').textContent = `Ancora ${next.points - data.points} punti per ${next.emoji} ${next.title}`;
+  } else {
+    $('#bar').style.width = '100%';
+    $('#progress').textContent = data.catalog.length ? 'Puoi scegliere qualsiasi premio! 🎉' : '';
   }
-  const left = n - data.stamps;
-  $('#progress').textContent = left === n
-    ? `Ogni ${n} caffè, uno è offerto da noi.`
-    : `Ancora ${left} caffè e il prossimo è offerto!`;
+
+  const per = data.pointsPerEuro;
+  $('#rules').textContent = `${per === 1 ? '1 punto' : `${String(per).replace('.', ',')} punti`} per ogni euro speso. Chiedi il premio al bancone quando vuoi.`
+    + (data.pointsExpiryMonths ? ` I punti restano tuoi finché passi a trovarci almeno una volta ogni ${data.pointsExpiryMonths} mesi.` : '');
+  const cat = $('#catalog');
+  cat.replaceChildren();
+  for (const item of data.catalog) {
+    const ready = data.points >= item.points;
+    const el = document.createElement('div');
+    el.className = 'prize' + (ready ? ' ready' : '');
+    el.innerHTML = '<div class="emoji"></div><div class="body"><strong></strong><div class="muted small"></div><div class="bar"><i></i></div></div>';
+    el.querySelector('.emoji').textContent = item.emoji;
+    el.querySelector('strong').textContent = item.title;
+    el.querySelector('.muted').textContent = ready ? `${item.points} punti · disponibile, chiedilo al bancone!` : `${item.points} punti · ne mancano ${item.points - data.points}`;
+    el.querySelector('.bar i').style.width = `${Math.min(100, (data.points / item.points) * 100)}%`;
+    cat.append(el);
+  }
+
+  const hist = $('#history');
+  hist.replaceChildren();
+  $('#history-box').classList.toggle('hidden', !data.history.length);
+  for (const l of data.history) {
+    const el = document.createElement('div');
+    el.className = 'op' + (l.voided ? ' voided' : '');
+    el.innerHTML = '<div><div></div><div class="muted small"></div></div><span class="pts"></span>';
+    el.firstChild.firstChild.textContent = l.kind === 'purchase' ? `Spesa ${euro(l.amountCents)}` : l.label || '';
+    el.querySelector('.muted').textContent = fmtDate(l.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }) + (l.voided ? ' · annullato' : '');
+    const pts = el.querySelector('.pts');
+    pts.textContent = `${l.points > 0 ? '+' : ''}${l.points}`;
+    if (l.points > 0) pts.classList.add('plus');
+    hist.append(el);
+  }
 
   // Omaggi da riscattare.
   const rw = $('#rewards');
@@ -54,7 +83,7 @@ function render(data) {
   if (data.hasPassword) $('#saved-email').textContent = data.email;
   else if (!prev && data.email) $('#save-email').value = data.email;
   $('#newsOptIn').checked = data.newsOptIn;
-  $('#stats').textContent = `Con noi dal ${fmtDate(data.memberSince, { day: 'numeric', month: 'long', year: 'numeric' })} · ${data.totalStamps} caffè timbrati`;
+  $('#stats').textContent = `Con noi dal ${fmtDate(data.memberSince, { day: 'numeric', month: 'long', year: 'numeric' })}`;
 
   $('#news').classList.toggle('hidden', !data.news.length);
   const list = $('#news-list');
@@ -70,9 +99,10 @@ function render(data) {
   }
 
   if (prev) {
-    if (data.rewards.length > prev.rewards.length) toast('🎉 Hai un nuovo caffè omaggio!');
+    if (data.rewards.length > prev.rewards.length) toast('🎉 Hai un nuovo omaggio!');
     else if (data.rewards.length < prev.rewards.length) toast('Buon caffè! ☕');
-    else if (data.stamps !== prev.stamps) toast('Timbro aggiunto ☕');
+    else if (data.points > prev.points) toast(`+${data.points - prev.points} punti ✨`);
+    else if (data.points < prev.points) toast('Premio riscattato: buon appetito! 🎁');
   }
 }
 
@@ -105,7 +135,7 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 await refresh();
 if (location.hash === '#news') $('#news').scrollIntoView({ behavior: 'smooth' });
 
-// Mentre la tessera è aperta al bancone si aggiorna da sola dopo il timbro.
+// Mentre la tessera è aperta al bancone si aggiorna da sola dopo ogni operazione.
 setInterval(() => document.visibilityState === 'visible' && refresh(), 5000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
 navigator.serviceWorker?.addEventListener('message', (e) => e.data?.type === 'refresh' && refresh());
@@ -126,7 +156,7 @@ function setNotifState(state) {
   btn.classList.remove('hidden');
   btn.disabled = false;
   if (state === 'on') {
-    $('#notif-text').textContent = '✅ Notifiche attive. Ti scriviamo solo per omaggi, compleanno e novità belle.';
+    $('#notif-text').textContent = '✅ Notifiche attive. Ti scriviamo solo per premi, compleanno e novità belle.';
     btn.textContent = 'Prova una notifica';
     btn.className = 'btn ghost';
     btn.onclick = () => api('/api/me/test-push', { token, method: 'POST' }).then(() => toast('Inviata!'));
@@ -237,7 +267,7 @@ $('#logout').addEventListener('click', async () => {
 });
 
 $('#delete').addEventListener('click', async () => {
-  if (!confirm('Vuoi davvero cancellare la tessera? Timbri e omaggi andranno persi.')) return;
+  if (!confirm('Vuoi davvero cancellare la tessera? Punti e omaggi andranno persi.')) return;
   await api('/api/me', { token, method: 'DELETE' });
   const sub = await navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()).catch(() => null);
   await sub?.unsubscribe().catch(() => {});

@@ -28,7 +28,7 @@
   <div class="sheet">
     <div class="biz" data-biz></div>
     <h1>Il primo caffè<br>te lo offriamo noi ☕</h1>
-    <div class="sub">Inquadra, iscriviti, e ogni <b data-n>10</b> caffè uno è gratis.</div>
+    <div class="sub">Inquadra, iscriviti, e ogni euro speso diventa punti per premi e sconti.</div>
     <img class="qr" src="/api/signup-qr.svg" alt="QR per iscriversi">
     <div class="steps">
       📷 Inquadra il codice con la fotocamera<br>
@@ -38,7 +38,7 @@
   </div>
   <script type="module">
     import { loadConfig } from '/common.js';
-    loadConfig().then((c) => document.querySelectorAll('[data-n]').forEach((e) => (e.textContent = c.stampsForReward)));
+    loadConfig();
   </script>
 </body>
 </html>

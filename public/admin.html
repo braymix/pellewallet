@@ -24,7 +24,10 @@
   <div id="app" class="hidden">
     <nav class="tabs">
       <button data-tab="overview" class="active">Panoramica</button>
-      <button data-tab="announce">Manda una novità</button>
+      <button data-tab="loyalty">Punti e premi</button>
+      <button data-tab="ledger">Movimenti</button>
+      <button data-tab="staff">Staff</button>
+      <button data-tab="announce">Novità</button>
       <button data-tab="customers">Clienti</button>
     </nav>
 
@@ -35,6 +38,58 @@
         <p class="muted">Stampalo e appendilo: chi inquadra il QR si iscrive e riceve il primo caffè gratis.</p>
         <a class="btn secondary" href="/poster" target="_blank">🖨 Apri il poster da stampare</a>
         <a class="btn ghost" href="/staff">☕ Vai al bancone</a>
+      </div>
+    </section>
+
+    <section data-panel="loyalty" class="hidden">
+      <form class="panel" id="rules-form">
+        <h2>Regole</h2>
+        <label for="r-ppe">Punti per ogni euro speso</label>
+        <input id="r-ppe" type="text" inputmode="decimal">
+        <label for="r-confirm">Chiedi conferma sopra (€)</label>
+        <input id="r-confirm" type="text" inputmode="decimal">
+        <label for="r-max">Importo massimo per scontrino (€)</label>
+        <input id="r-max" type="text" inputmode="decimal">
+        <label for="r-expiry">I punti scadono dopo quanti mesi senza visite <span class="muted small">(0 = mai)</span></label>
+        <input id="r-expiry" type="text" inputmode="numeric">
+        <p class="muted small" id="r-hint" style="margin-top:10px"></p>
+        <button class="btn">Salva le regole</button>
+      </form>
+      <div class="panel">
+        <h2>Premi</h2>
+        <p class="muted small">Emoji, nome e punti necessari. Un premio disattivato sparisce dalle tessere ma resta nei movimenti.</p>
+        <div id="catalog"></div>
+        <h3 style="margin-top:16px">Nuovo premio</h3>
+        <form class="inline-form" id="new-prize">
+          <input id="np-emoji" type="text" value="🎁" aria-label="Emoji">
+          <input id="np-title" type="text" placeholder="Es. Spritz" aria-label="Nome">
+          <input id="np-points" type="text" inputmode="numeric" placeholder="punti" aria-label="Punti">
+          <button class="btn small" style="grid-column:1/-1">Aggiungi premio</button>
+        </form>
+      </div>
+    </section>
+
+    <section data-panel="ledger" class="hidden">
+      <div class="panel">
+        <h2>Ultime 100 operazioni</h2>
+        <p class="muted small">Spese, premi e correzioni con chi le ha fatte. Puoi annullare qualsiasi operazione, se i punti non sono già stati usati.</p>
+        <div id="ledger"></div>
+      </div>
+    </section>
+
+    <section data-panel="staff" class="hidden">
+      <div class="panel">
+        <h2>Staff</h2>
+        <p class="muted small" id="shared-pin"></p>
+        <div id="staff-list"></div>
+        <h3 style="margin-top:16px">Aggiungi una persona</h3>
+        <form id="new-staff">
+          <div class="row">
+            <input id="ns-name" type="text" placeholder="Nome" maxlength="40">
+            <input id="ns-pin" type="password" inputmode="numeric" placeholder="PIN (4-8 cifre)" autocomplete="new-password">
+          </div>
+          <button class="btn small" style="margin-top:10px">Aggiungi</button>
+        </form>
       </div>
     </section>
 

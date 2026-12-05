@@ -7,6 +7,7 @@ import { config } from './src/config.js';
 import { db, tx, getSetting, setSetting, addReward, logEvent, activeRewards } from './src/db.js';
 import { initPush, getPublicKey, sendToCustomer, sendToSubs } from './src/push.js';
 import { startScheduler } from './src/birthday.js';
+import { loyaltySettings, saveLoyaltySettings, pointsFor, activeCatalog, migrateToPoints } from './src/points.js';
 import {
   generateCode, generateToken, normalizeCode, nowInTz, REWARD_LABELS, firstName, safeEqual, hashPassword, verifyPassword,
 } from './src/util.js';
@@ -18,6 +19,7 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '20kb' }));
 
 initPush();
+migrateToPoints();
 
 // ---------------------------------------------------------------- sessioni staff/admin
 
@@ -43,26 +45,49 @@ function parseCookies(req) {
   return out;
 }
 
-function readRole(req) {
-  const raw = parseCookies(req).pw_sess;
-  if (!raw) return null;
-  const [role, exp, sig] = raw.split('.');
-  if (!sig || !SESSION_DAYS[role] || Number(exp) < Date.now()) return null;
-  return safeEqual(sig, sign(`${role}.${exp}`)) ? role : null;
+// Cookie di sessione: ruolo.idStaff.gen.scadenza.firma
+// - admin: i proprietari (idStaff 0)
+// - staff con id > 0: una persona con il suo PIN; vale finché è attiva e il PIN non cambia (gen)
+// - staff con id 0: il PIN condiviso STAFF_PIN, valido solo finché non esiste nessun PIN personale
+const OWNERS = { id: 0, name: 'Proprietari' };
+const SHARED_STAFF = { id: 0, name: 'Bancone' };
+const activeStaffCount = () => db.prepare('SELECT COUNT(*) AS n FROM staff WHERE active = 1').get().n;
+
+function readSession(req) {
+  const parts = (parseCookies(req).pw_sess || '').split('.');
+  if (parts.length !== 5) return null;
+  const [role, sid, gen, exp, sig] = parts;
+  if (!SESSION_DAYS[role] || Number(exp) < Date.now()) return null;
+  if (!safeEqual(sig, sign(`${role}.${sid}.${gen}.${exp}`))) return null;
+  if (role === 'admin') return { role, staff: OWNERS };
+  if (sid === '0') return activeStaffCount() === 0 ? { role, staff: SHARED_STAFF } : null;
+  const st = db.prepare('SELECT id, name, gen FROM staff WHERE id = ? AND active = 1').get(Number(sid));
+  return st && String(st.gen) === gen ? { role, staff: { id: st.id, name: st.name } } : null;
 }
 
-function setSession(res, role) {
+function setSession(res, role, staff = { id: 0, gen: 0 }) {
   const maxAge = SESSION_DAYS[role] * 86400;
-  const exp = Date.now() + maxAge * 1000;
-  const value = `${role}.${exp}.${sign(`${role}.${exp}`)}`;
-  res.setHeader('Set-Cookie', `pw_sess=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureCookie}`);
+  const v = `${role}.${staff.id}.${staff.gen ?? 0}.${Date.now() + maxAge * 1000}`;
+  res.setHeader('Set-Cookie', `pw_sess=${v}.${sign(v)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureCookie}`);
 }
 
 const requireRole = (...roles) => (req, res, next) => {
-  const role = readRole(req);
-  if (role && (roles.includes(role) || role === 'admin')) { req.role = role; return next(); }
+  const sess = readSession(req);
+  if (sess && (roles.includes(sess.role) || sess.role === 'admin')) {
+    req.role = sess.role;
+    req.staff = sess.staff;
+    return next();
+  }
   res.status(401).json({ error: 'Accesso richiesto' });
 };
+
+// I PIN personali sono salvati come HMAC: si possono cercare senza tenerli in chiaro.
+let PIN_SECRET = getSetting('pin_secret');
+if (!PIN_SECRET) {
+  PIN_SECRET = crypto.randomBytes(32).toString('hex');
+  setSetting('pin_secret', PIN_SECRET);
+}
+const pinKey = (pin) => crypto.createHmac('sha256', PIN_SECRET).update(String(pin)).digest('base64url');
 
 // Limitatore in memoria: al massimo `max` eventi per chiave in una finestra di `windowMs`.
 function makeLimiter(max, windowMs) {
@@ -93,35 +118,57 @@ function ipKey(req) {
 // così nemmeno chi ha molti IP può provare tutti i PIN. Le sessioni già aperte non ne risentono.
 const pinFailsByIp = makeLimiter(6, 15 * 60_000);
 const pinFailsByRole = makeLimiter(20, 60 * 60_000);
-function loginHandler(role, pin) {
-  return (req, res) => {
-    const key = ipKey(req);
-    if (pinFailsByIp.blocked(key) || pinFailsByRole.blocked(role)) {
-      return res.status(429).json({ error: 'Troppi tentativi, riprova tra qualche minuto' });
-    }
-    if (!safeEqual(String(req.body?.pin ?? ''), pin)) {
-      pinFailsByIp.hit(key);
-      pinFailsByRole.hit(role);
-      return res.status(401).json({ error: 'PIN errato' });
-    }
-    pinFailsByIp.reset(key);
-    setSession(res, role);
-    res.json({ ok: true, role });
-  };
+function pinGuard(req, res, role) {
+  if (pinFailsByIp.blocked(ipKey(req)) || pinFailsByRole.blocked(role)) {
+    res.status(429).json({ error: 'Troppi tentativi, riprova tra qualche minuto' });
+    return false;
+  }
+  return true;
+}
+function pinFailed(req, res, role) {
+  pinFailsByIp.hit(ipKey(req));
+  pinFailsByRole.hit(role);
+  res.status(401).json({ error: 'PIN errato' });
 }
 
-app.post('/api/staff/login', loginHandler('staff', config.staffPin));
-app.post('/api/admin/login', loginHandler('admin', config.adminPin));
+app.post('/api/staff/login', (req, res) => {
+  if (!pinGuard(req, res, 'staff')) return;
+  const pin = String(req.body?.pin ?? '');
+  const person = pin && db.prepare('SELECT id, name, gen FROM staff WHERE pin_key = ? AND active = 1').get(pinKey(pin));
+  if (person) {
+    pinFailsByIp.reset(ipKey(req));
+    setSession(res, 'staff', person);
+    return res.json({ ok: true, role: 'staff', name: person.name });
+  }
+  if (pin && activeStaffCount() === 0 && safeEqual(pin, config.staffPin)) {
+    pinFailsByIp.reset(ipKey(req));
+    setSession(res, 'staff');
+    return res.json({ ok: true, role: 'staff', name: SHARED_STAFF.name });
+  }
+  pinFailed(req, res, 'staff');
+});
+
+app.post('/api/admin/login', (req, res) => {
+  if (!pinGuard(req, res, 'admin')) return;
+  if (!safeEqual(String(req.body?.pin ?? ''), config.adminPin)) return pinFailed(req, res, 'admin');
+  pinFailsByIp.reset(ipKey(req));
+  setSession(res, 'admin');
+  res.json({ ok: true, role: 'admin' });
+});
+
 app.post('/api/logout', (req, res) => {
   res.setHeader('Set-Cookie', `pw_sess=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookie}`);
   res.json({ ok: true });
 });
-app.get('/api/session', (req, res) => res.json({ role: readRole(req) }));
+app.get('/api/session', (req, res) => {
+  const sess = readSession(req);
+  res.json({ role: sess?.role ?? null, staffName: sess?.staff.name ?? null });
+});
 
 // ---------------------------------------------------------------- pubblico
 
 app.get('/api/config', (req, res) => {
-  res.json({ businessName: config.businessName, stampsForReward: config.stampsForReward });
+  res.json({ businessName: config.businessName, pointsPerEuro: loyaltySettings().pointsPerEuro });
 });
 
 app.get('/api/vapid', (req, res) => res.json({ publicKey: getPublicKey() }));
@@ -250,9 +297,11 @@ app.get('/api/me', requireCustomer, (req, res) => {
     businessName: config.businessName,
     name: c.name,
     code: c.code,
-    stamps: c.stamps,
-    stampsForReward: config.stampsForReward,
-    totalStamps: c.total_stamps,
+    points: c.points,
+    pointsPerEuro: loyaltySettings().pointsPerEuro,
+    pointsExpiryMonths: loyaltySettings().pointsExpiryMonths,
+    catalog: activeCatalog(),
+    history: ledgerView(recentLedger(c.id, 12)),
     newsOptIn: !!c.news_opt_in,
     hasBirthday: !!c.birth_month,
     email: c.email,
@@ -342,19 +391,44 @@ app.delete('/api/me', requireCustomer, (req, res) => {
 
 // ---------------------------------------------------------------- staff (bancone)
 
+const UNDO_MINUTES = 10;
+const secondsSince = (d) => (d ? Math.round((Date.now() - Date.parse(d.replace(' ', 'T') + 'Z')) / 1000) : null);
+
+const recentLedger = (customerId, limit) =>
+  db.prepare('SELECT * FROM ledger WHERE customer_id = ? ORDER BY id DESC LIMIT ?').all(customerId, limit);
+
+function ledgerView(rows, { staff = false } = {}) {
+  return rows.map((l) => ({
+    id: l.id,
+    kind: l.kind,
+    amountCents: l.amount_cents,
+    points: l.points,
+    label: l.label,
+    createdAt: l.created_at,
+    voided: !!l.voided_at,
+    ...(staff && {
+      staffName: l.staff_name,
+      canUndo: !l.voided_at && ['purchase', 'redeem'].includes(l.kind) && secondsSince(l.created_at) < UNDO_MINUTES * 60,
+    }),
+  }));
+}
+
 function staffView(c) {
   const { month, day } = nowInTz(config.timeZone);
-  const lastStampAgo = c.last_stamp_at ? Math.round((Date.now() - Date.parse(c.last_stamp_at.replace(' ', 'T') + 'Z')) / 1000) : null;
+  const rules = loyaltySettings();
+  const lastPurchase = db.prepare(`SELECT created_at FROM ledger WHERE customer_id = ? AND kind = 'purchase' AND voided_at IS NULL
+                                   ORDER BY id DESC LIMIT 1`).get(c.id);
   return {
     code: c.code,
     name: c.name,
-    stamps: c.stamps,
-    stampsForReward: config.stampsForReward,
-    totalStamps: c.total_stamps,
+    points: c.points,
     memberSince: c.created_at,
     birthdayToday: c.birth_month === month && c.birth_day === day,
-    lastStampSecondsAgo: lastStampAgo,
+    lastPurchaseSecondsAgo: secondsSince(lastPurchase?.created_at),
     rewards: activeRewards(c.id).map(formatReward),
+    catalog: activeCatalog(),
+    ledger: ledgerView(recentLedger(c.id, 5), { staff: true }),
+    rules: { pointsPerEuro: rules.pointsPerEuro, confirmAboveEur: rules.confirmAboveEur, maxPurchaseEur: rules.maxPurchaseEur },
   };
 }
 
@@ -364,6 +438,9 @@ function findByCode(req, res) {
   return c;
 }
 
+const customerById = (id) => db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
+const euro = (cents) => (cents / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+
 app.get('/api/staff/customer/:code', requireRole('staff'), (req, res) => {
   const scan = parseScan(req.params.code);
   if (scan.error) return res.status(409).json({ error: scan.error });
@@ -372,48 +449,88 @@ app.get('/api/staff/customer/:code', requireRole('staff'), (req, res) => {
   res.json({ ...staffView(c), scanVerified: scan.verified });
 });
 
-app.post('/api/staff/customer/:code/stamp', requireRole('staff'), (req, res) => {
+// Il cliente ha pagato: lo staff scrive l'importo dello scontrino e la tessera guadagna i punti.
+app.post('/api/staff/customer/:code/purchase', requireRole('staff'), (req, res) => {
   const c = findByCode(req, res);
   if (!c) return;
-  const count = Math.trunc(Number(req.body?.count ?? 1));
-  if (!(count >= -1 && count <= 5) || count === 0) return res.status(400).json({ error: 'Numero di timbri non valido' });
+  const rules = loyaltySettings();
+  const cents = Number(req.body?.amountCents);
+  if (!Number.isInteger(cents) || cents <= 0) return res.status(400).json({ error: 'Importo non valido' });
+  if (cents > rules.maxPurchaseEur * 100) {
+    return res.status(400).json({ error: `Importo oltre il massimo di ${euro(rules.maxPurchaseEur * 100)}: chiedi ai proprietari` });
+  }
+  if (cents > rules.confirmAboveEur * 100 && !req.body?.confirmed) {
+    return res.status(409).json({ error: `${euro(cents)} è un importo alto: confermi?`, needsConfirm: true });
+  }
 
-  const earned = tx(() => {
-    if (count < 0) {
-      if (c.stamps <= 0) return 0;
-      db.prepare('UPDATE customers SET stamps = stamps - 1, total_stamps = total_stamps - 1 WHERE id = ?').run(c.id);
-      logEvent(c.id, 'unstamp', 1);
-      return 0;
-    }
-    const n = config.stampsForReward;
-    const total = c.stamps + count;
-    const rewards = Math.floor(total / n);
-    db.prepare(`UPDATE customers SET stamps = ?, total_stamps = total_stamps + ?, last_stamp_at = datetime('now') WHERE id = ?`)
-      .run(total % n, count, c.id);
-    logEvent(c.id, 'stamp', count);
-    for (let i = 0; i < rewards; i++) addReward(c.id, 'stamps', 0);
-    return rewards;
+  const earned = pointsFor(cents, rules.pointsPerEuro);
+  const before = c.points;
+  tx(() => {
+    db.prepare(`INSERT INTO ledger (customer_id, kind, amount_cents, points, staff_id, staff_name)
+                VALUES (?, 'purchase', ?, ?, ?, ?)`).run(c.id, cents, earned, req.staff.id || null, req.staff.name);
+    db.prepare(`UPDATE customers SET points = points + ?, last_activity_at = datetime('now') WHERE id = ?`).run(earned, c.id);
   });
 
-  if (earned > 0) {
+  // Notifica solo quando si sblocca un nuovo premio (il più alto appena raggiunto).
+  const unlocked = activeCatalog().filter((i) => i.points > before && i.points <= before + earned).pop();
+  if (unlocked) {
     sendToCustomer(c.id, {
-      title: 'Tessera completata! 🎉',
-      body: `Grazie ${firstName(c.name)}! Il prossimo caffè lo offriamo noi.`,
-      url: '/card', tag: 'reward',
+      title: `Hai ${before + earned} punti! ✨`,
+      body: `Grazie ${firstName(c.name)}! Ora puoi avere ${unlocked.emoji} ${unlocked.title}: chiedilo quando vuoi.`,
+      url: '/card', tag: 'points',
     }).catch(() => {});
   }
-  const fresh = db.prepare('SELECT * FROM customers WHERE id = ?').get(c.id);
-  res.json({ ...staffView(fresh), earned });
+  res.json({ ...staffView(customerById(c.id)), earned, unlocked: unlocked ?? null });
 });
 
+// Riscatto di un premio del catalogo con i punti.
+app.post('/api/staff/customer/:code/redeem', requireRole('staff'), (req, res) => {
+  const c = findByCode(req, res);
+  if (!c) return;
+  const item = db.prepare('SELECT * FROM catalog WHERE id = ? AND active = 1').get(Number(req.body?.catalogId));
+  if (!item) return res.status(404).json({ error: 'Premio non trovato' });
+  const ok = tx(() => {
+    const r = db.prepare(`UPDATE customers SET points = points - ?, last_activity_at = datetime('now')
+                          WHERE id = ? AND points >= ?`).run(item.points, c.id, item.points);
+    if (!r.changes) return false;
+    db.prepare(`INSERT INTO ledger (customer_id, kind, points, catalog_id, label, staff_id, staff_name)
+                VALUES (?, 'redeem', ?, ?, ?, ?, ?)`)
+      .run(c.id, -item.points, item.id, `${item.emoji} ${item.title}`, req.staff.id || null, req.staff.name);
+    return true;
+  });
+  if (!ok) return res.status(409).json({ error: 'Punti insufficienti' });
+  res.json(staffView(customerById(c.id)));
+});
+
+// Omaggi a parte (benvenuto, compleanno, vecchie tessere completate).
 app.post('/api/staff/reward/:id/redeem', requireRole('staff'), (req, res) => {
   const r = db.prepare(`UPDATE rewards SET redeemed_at = datetime('now')
                         WHERE id = ? AND redeemed_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))
                         RETURNING customer_id`).get(Number(req.params.id));
   if (!r) return res.status(409).json({ error: 'Omaggio già usato o scaduto' });
   logEvent(r.customer_id, 'redeem');
-  const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(r.customer_id);
-  res.json(staffView(c));
+  res.json(staffView(customerById(r.customer_id)));
+});
+
+/** Annulla un movimento restituendo o togliendo i punti. Lo staff solo entro UNDO_MINUTES. */
+function undoEntry(id, by, { owner }) {
+  return tx(() => {
+    const l = db.prepare('SELECT * FROM ledger WHERE id = ?').get(id);
+    if (!l || l.voided_at || !['purchase', 'redeem', 'adjust'].includes(l.kind)) return { error: 'Operazione non annullabile' };
+    if (!owner && (l.kind === 'adjust' || secondsSince(l.created_at) > UNDO_MINUTES * 60)) {
+      return { error: `Si può annullare solo entro ${UNDO_MINUTES} minuti: chiedi ai proprietari` };
+    }
+    const r = db.prepare('UPDATE customers SET points = points - ? WHERE id = ? AND points - ? >= 0').run(l.points, l.customer_id, l.points);
+    if (!r.changes) return { error: 'I punti di questa spesa sono già stati usati: correggi dal pannello' };
+    db.prepare(`UPDATE ledger SET voided_at = datetime('now'), voided_by = ? WHERE id = ?`).run(by, id);
+    return { customerId: l.customer_id };
+  });
+}
+
+app.post('/api/staff/ledger/:id/undo', requireRole('staff'), (req, res) => {
+  const r = undoEntry(Number(req.params.id), req.staff.name, { owner: req.role === 'admin' });
+  if (r.error) return res.status(409).json({ error: r.error });
+  res.json(staffView(customerById(r.customerId)));
 });
 
 // ---------------------------------------------------------------- admin (proprietari)
@@ -426,8 +543,10 @@ app.get('/api/admin/stats', requireRole('admin'), (req, res) => {
     withPush: one('SELECT COUNT(DISTINCT customer_id) FROM push_subs'),
     newsAudience: one('SELECT COUNT(DISTINCT p.customer_id) FROM push_subs p JOIN customers c ON c.id = p.customer_id WHERE c.news_opt_in = 1'),
     signups7d: one(`SELECT COUNT(*) FROM customers WHERE created_at > datetime('now', '-7 days')`),
-    stamps7d: one(`SELECT COALESCE(SUM(amount), 0) FROM events WHERE type = 'stamp' AND created_at > datetime('now', '-7 days')`),
-    redeemed30d: one(`SELECT COUNT(*) FROM events WHERE type = 'redeem' AND created_at > datetime('now', '-30 days')`),
+    spent7dCents: one(`SELECT COALESCE(SUM(amount_cents), 0) FROM ledger WHERE kind = 'purchase' AND voided_at IS NULL AND created_at > datetime('now', '-7 days')`),
+    points30d: one(`SELECT COALESCE(SUM(points), 0) FROM ledger WHERE kind = 'purchase' AND voided_at IS NULL AND created_at > datetime('now', '-30 days')`),
+    redeemed30d: one(`SELECT COUNT(*) FROM events WHERE type = 'redeem' AND created_at > datetime('now', '-30 days')`)
+      + one(`SELECT COUNT(*) FROM ledger WHERE kind = 'redeem' AND voided_at IS NULL AND created_at > datetime('now', '-30 days')`),
     pendingRewards: one(`SELECT COUNT(*) FROM rewards WHERE redeemed_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))`),
     lastAnnouncementAt: last?.created_at ?? null,
     announceMinDays: config.announceMinDays,
@@ -437,12 +556,126 @@ app.get('/api/admin/stats', requireRole('admin'), (req, res) => {
 app.get('/api/admin/customers', requireRole('admin'), (req, res) => {
   const q = `%${cleanText(req.query.q, 60)}%`;
   const rows = db.prepare(`
-    SELECT c.id, c.name, c.email, c.code, c.token, c.stamps, c.total_stamps, c.created_at, c.birth_month, c.birth_day,
+    SELECT c.id, c.name, c.email, c.code, c.token, c.points, c.created_at, c.birth_month, c.birth_day,
            c.news_opt_in, EXISTS (SELECT 1 FROM push_subs p WHERE p.customer_id = c.id) AS has_push
     FROM customers c
     WHERE c.name LIKE ? OR IFNULL(c.email, '') LIKE ? OR c.code LIKE ?
     ORDER BY c.id DESC LIMIT 50`).all(q, q, q);
   res.json(rows.map(({ token, ...r }) => ({ ...r, cardLink: `${config.publicUrl}/card?t=${token}` })));
+});
+
+app.get('/api/admin/loyalty', requireRole('admin'), (req, res) => {
+  res.json({
+    rules: loyaltySettings(),
+    catalog: db.prepare('SELECT id, emoji, title, points, active FROM catalog ORDER BY active DESC, points, id').all(),
+  });
+});
+
+app.put('/api/admin/loyalty/rules', requireRole('admin'), (req, res) => {
+  const err = saveLoyaltySettings(req.body || {});
+  if (err) return res.status(400).json({ error: err });
+  res.json(loyaltySettings());
+});
+
+function catalogInput(b) {
+  const emoji = cleanText(b?.emoji, 8) || '🎁';
+  const title = cleanText(b?.title, 60);
+  const points = Number(b?.points);
+  if (!title) return { error: 'Scrivi il nome del premio' };
+  if (!Number.isInteger(points) || points < 1 || points > 100000) return { error: 'Punti non validi' };
+  return { emoji, title, points };
+}
+
+app.post('/api/admin/catalog', requireRole('admin'), (req, res) => {
+  const v = catalogInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  db.prepare('INSERT INTO catalog (emoji, title, points) VALUES (?, ?, ?)').run(v.emoji, v.title, v.points);
+  res.status(201).json({ ok: true });
+});
+
+app.put('/api/admin/catalog/:id', requireRole('admin'), (req, res) => {
+  const v = catalogInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const r = db.prepare('UPDATE catalog SET emoji = ?, title = ?, points = ?, active = ? WHERE id = ?')
+    .run(v.emoji, v.title, v.points, req.body?.active === false ? 0 : 1, Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ error: 'Premio non trovato' });
+  res.json({ ok: true });
+});
+
+function staffPinError(pin, exceptId = 0) {
+  if (!/^\d{4,8}$/.test(pin)) return 'Il PIN deve avere da 4 a 8 cifre';
+  if (safeEqual(pin, config.adminPin) || safeEqual(pin, config.staffPin)) return 'Questo PIN è già usato per altri accessi';
+  if (db.prepare('SELECT 1 FROM staff WHERE pin_key = ? AND id <> ?').get(pinKey(pin), exceptId)) return 'PIN già usato da un altro collega';
+  return null;
+}
+
+app.get('/api/admin/staff', requireRole('admin'), (req, res) => {
+  res.json({
+    sharedPinActive: activeStaffCount() === 0,
+    staff: db.prepare(`SELECT s.id, s.name, s.active, s.created_at,
+                         (SELECT COUNT(*) FROM ledger l WHERE l.staff_id = s.id AND l.created_at > datetime('now', '-30 days')) AS ops30d
+                       FROM staff s ORDER BY s.active DESC, s.name`).all(),
+  });
+});
+
+app.post('/api/admin/staff', requireRole('admin'), (req, res) => {
+  const name = cleanText(req.body?.name, 40);
+  const pin = String(req.body?.pin ?? '');
+  if (!name) return res.status(400).json({ error: 'Scrivi il nome' });
+  const err = staffPinError(pin);
+  if (err) return res.status(400).json({ error: err });
+  db.prepare('INSERT INTO staff (name, pin_key) VALUES (?, ?)').run(name, pinKey(pin));
+  res.status(201).json({ ok: true });
+});
+
+app.put('/api/admin/staff/:id', requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const st = db.prepare('SELECT * FROM staff WHERE id = ?').get(id);
+  if (!st) return res.status(404).json({ error: 'Persona non trovata' });
+  const name = req.body?.name !== undefined ? cleanText(req.body.name, 40) : st.name;
+  if (!name) return res.status(400).json({ error: 'Scrivi il nome' });
+  let { pin_key: key, gen, active } = st;
+  if (req.body?.pin) {
+    const err = staffPinError(String(req.body.pin), id);
+    if (err) return res.status(400).json({ error: err });
+    key = pinKey(String(req.body.pin));
+    gen++;
+  }
+  if (req.body?.active === false && active) { active = 0; gen++; key = `off:${id}:${crypto.randomUUID()}`; }
+  if (req.body?.active === true && !active) {
+    if (!req.body?.pin) return res.status(400).json({ error: 'Per riattivare serve un nuovo PIN' });
+    active = 1;
+  }
+  db.prepare('UPDATE staff SET name = ?, pin_key = ?, gen = ?, active = ? WHERE id = ?').run(name, key, gen, active, id);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/ledger', requireRole('admin'), (req, res) => {
+  const rows = db.prepare(`SELECT l.*, c.name AS customer_name, c.code FROM ledger l JOIN customers c ON c.id = l.customer_id
+                           WHERE l.kind IN ('purchase', 'redeem', 'adjust') ORDER BY l.id DESC LIMIT 100`).all();
+  res.json(rows.map((l) => ({ ...ledgerView([l], { staff: true })[0], customerName: l.customer_name, code: l.code, voidedBy: l.voided_by })));
+});
+
+app.post('/api/admin/ledger/:id/undo', requireRole('admin'), (req, res) => {
+  const r = undoEntry(Number(req.params.id), req.staff.name, { owner: true });
+  if (r.error) return res.status(409).json({ error: r.error });
+  res.json({ ok: true });
+});
+
+// Correzione manuale dei punti di un cliente, con una nota.
+app.post('/api/admin/customers/:id/adjust', requireRole('admin'), (req, res) => {
+  const points = Number(req.body?.points);
+  const note = cleanText(req.body?.note, 80) || 'Correzione';
+  if (!Number.isInteger(points) || points === 0 || Math.abs(points) > 100000) return res.status(400).json({ error: 'Punti non validi' });
+  const ok = tx(() => {
+    const r = db.prepare('UPDATE customers SET points = points + ? WHERE id = ? AND points + ? >= 0').run(points, Number(req.params.id), points);
+    if (!r.changes) return false;
+    db.prepare(`INSERT INTO ledger (customer_id, kind, points, label, staff_name) VALUES (?, 'adjust', ?, ?, ?)`)
+      .run(Number(req.params.id), points, note, req.staff.name);
+    return true;
+  });
+  if (!ok) return res.status(409).json({ error: 'Cliente non trovato o punti insufficienti' });
+  res.json({ ok: true });
 });
 
 app.get('/api/admin/announcements', requireRole('admin'), (req, res) => {

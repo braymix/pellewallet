@@ -19,7 +19,7 @@
   <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz>Al Pellegrino</span></div>
 
   <h1>Il primo caffè<br>lo offriamo noi ☕</h1>
-  <p class="muted">Crea la tua tessera digitale in 20 secondi: ogni <b data-n>10</b> caffè uno è omaggio,
+  <p class="muted">Crea la tua tessera digitale in 20 secondi: ogni euro speso al bar e al ristorante diventa punti per caffè, colazioni, dolci e sconti,
     e per il tuo compleanno c'è una sorpresa.</p>
 
   <form id="signup" class="panel" novalidate>
@@ -54,7 +54,7 @@
   import { $, api, loadConfig, registerSW } from '/common.js';
 
   registerSW();
-  loadConfig().then((cfg) => document.querySelectorAll('[data-n]').forEach((el) => (el.textContent = cfg.stampsForReward)));
+  loadConfig();
 
   const months = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
   for (let d = 1; d <= 31; d++) $('#birthDay').add(new Option(d, d));

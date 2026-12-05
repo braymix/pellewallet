@@ -33,13 +33,14 @@
 <body>
 <main>
   <div id="welcome" class="notice hidden" style="margin-bottom:16px">
-    🎉 <strong>Benvenuto!</strong> La tessera è pronta e il primo caffè è già tuo: mostra questa schermata al bancone.
+    🎉 <strong>Benvenuto!</strong> La tessera è pronta e il primo caffè è già tuo: mostra questa schermata al bancone. Da ora ogni euro speso diventa punti.
   </div>
 
   <section class="card" aria-live="polite">
     <div class="biz" data-biz></div>
     <div class="who" id="who">…</div>
-    <div class="stamps" id="stamps"></div>
+    <div class="points-big"><span id="points">0</span> <small>punti</small></div>
+    <div class="bar"><i id="bar" style="width:0"></i></div>
     <div class="progress" id="progress"></div>
   </section>
 
@@ -47,14 +48,25 @@
 
   <section class="panel center">
     <h2>Il tuo codice</h2>
-    <p class="muted">Mostralo al bancone per il timbro o per riscattare un omaggio.</p>
+    <p class="muted">Mostralo quando paghi: guadagni punti su tutto, al bar e al ristorante.</p>
     <div class="qr"><img id="qr" alt="Codice QR della tessera"></div>
     <div class="code" id="code"></div>
   </section>
 
+  <section class="panel" id="prizes">
+    <h2>🎁 I premi</h2>
+    <p class="muted small" id="rules"></p>
+    <div id="catalog"></div>
+  </section>
+
+  <section class="panel hidden" id="history-box">
+    <h2>Movimenti</h2>
+    <div id="history"></div>
+  </section>
+
   <section class="panel" id="notif">
     <h2>🔔 Notifiche</h2>
-    <p class="muted" id="notif-text">Ti avvisiamo quando hai un caffè omaggio, per il tuo compleanno e (se vuoi) per qualche novità.</p>
+    <p class="muted" id="notif-text">Ti avvisiamo quando sblocchi un premio, per il tuo compleanno e (se vuoi) per qualche novità.</p>
     <div id="ios-hint" class="notice hidden">
       Su iPhone le notifiche funzionano solo dall'app: tocca <b>Condividi</b> <span aria-hidden="true">⬆️</span>
       e poi <b>“Aggiungi alla schermata Home”</b>. Poi apri la tessera da lì e torna qui.
@@ -71,7 +83,7 @@
   <section class="panel" id="save">
     <h2>🔒 Non perdere la tessera</h2>
     <form id="save-form" class="hidden" novalidate>
-      <p class="muted">Aggiungi email e password: se cambi telefono o cancelli il browser, la ritrovi con i tuoi timbri.</p>
+      <p class="muted">Aggiungi email e password: se cambi telefono o cancelli il browser, la ritrovi con i tuoi punti.</p>
       <label for="save-email">Email</label>
       <input id="save-email" type="email" autocomplete="email" maxlength="120">
       <label for="save-password">Password <span class="muted small">(almeno 6 caratteri)</span></label>

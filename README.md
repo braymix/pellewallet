@@ -7,9 +7,16 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
 
 - **Iscrizione con QR**: un poster al bancone porta alla pagina di iscrizione
   (nome, e se si vuole compleanno ed email). **Il primo caffè è offerto** (valido 30 giorni).
-- **Ogni 10 caffè uno è gratis**: il cliente mostra il QR della sua tessera e il barista
-  lo inquadra dal telefono del bancone (`/staff`) e preme **+1 caffè**. La tessera del cliente
-  si aggiorna da sola.
+- **Punti sulla spesa**: quando il cliente paga mostra il QR della tessera, chi è al bancone
+  lo inquadra (`/staff`) e scrive l'importo dello scontrino. Ogni euro vale 1 punto, al bar
+  e al ristorante. La tessera del cliente si aggiorna da sola.
+- **Premi con i punti**: ☕ Caffè 30 · 🥐 Cappuccino e brioche 60 · 🍹 Aperitivo 90 ·
+  🍰 Dolce 200 · 💶 10 € di sconto 400. Il cliente sceglie quando usarli; quando sblocca un
+  premio riceve una notifica. Premi e regole si cambiano dal pannello.
+- **Staff con PIN personale**: ogni operazione è firmata da chi l'ha fatta. Sopra i 50 € il bancone
+  chiede conferma, oltre i 300 € blocca; un errore si annulla entro 10 minuti, poi solo i proprietari.
+  Il PIN condiviso `STAFF_PIN` vale solo finché non c'è nessun PIN personale.
+- **Scadenza**: i punti scadono dopo 12 mesi senza visite, con un avviso due settimane prima.
 - **Compleanno**: la mattina del compleanno (dalle 9) arriva la notifica
   “Buon compleanno! Oggi il caffè te lo offriamo noi” e un caffè omaggio valido 7 giorni.
 - **Novità**: dal pannello `/admin` i proprietari mandano una notifica (es. “Venerdì serata
@@ -23,12 +30,17 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
 | Indirizzo   | Per chi        | A cosa serve                                                        |
 |-------------|----------------|---------------------------------------------------------------------|
 | `/`         | clienti        | iscrizione                                                          |
-| `/card`     | clienti        | la tessera: timbri, omaggi, QR, notifiche                           |
-| `/staff`    | bancone (PIN)  | scanner QR, timbri, riscatto omaggi                                 |
-| `/admin`    | proprietari    | statistiche, invio novità, clienti, link per recuperare una tessera |
+| `/card`     | clienti        | la tessera: punti, premi, movimenti, omaggi, QR, notifiche          |
+| `/staff`    | bancone (PIN)  | scanner QR, importo pagato, riscatto premi e omaggi, annulla        |
+| `/admin`    | proprietari    | statistiche, regole e premi, movimenti, staff, novità, clienti      |
 | `/poster`   | proprietari    | poster A5 da stampare con il QR di iscrizione                       |
 | `/recover`  | clienti        | recupero della tessera con email e password                         |
 | `/privacy`  | tutti          | informativa (**bozza da completare**)                               |
+
+## Dai timbri ai punti
+
+Al primo avvio della nuova versione ogni timbro diventa 3 punti (10 timbri = un caffè = 30 punti),
+e gli omaggi "tessera completa" non ancora usati restano validi. Avviene una volta sola.
 
 ## Avvio in locale
 
