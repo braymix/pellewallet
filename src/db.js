@@ -219,6 +219,12 @@ CREATE TABLE IF NOT EXISTS staff_push_subs (
 );
 `);
 
+// Telefonate di conferma alle prenotazioni online: quando è stata confermata a voce e quanti tentativi a vuoto.
+const bookingCols = new Set(db.prepare('PRAGMA table_info(bookings)').all().map((c) => c.name));
+if (!bookingCols.has('called_at')) db.exec('ALTER TABLE bookings ADD COLUMN called_at TEXT');
+if (!bookingCols.has('call_attempts')) db.exec('ALTER TABLE bookings ADD COLUMN call_attempts INTEGER NOT NULL DEFAULT 0');
+if (!bookingCols.has('last_call_at')) db.exec('ALTER TABLE bookings ADD COLUMN last_call_at TEXT');
+
 export function getSetting(key) {
   return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;
 }

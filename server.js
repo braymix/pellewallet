@@ -931,9 +931,43 @@ app.get('/api/staff/bookings', requireRole('staff'), (req, res) => {
     from, to, plans,
     bookings: bookings.map(bookingView),
     pending: db.prepare(`SELECT * FROM bookings WHERE status = 'pending' AND date >= ? ORDER BY date, time`).all(today()).map(bookingView),
+    toCall: toCall().map(bookingView),
+    callDaysBefore: bookingSettings().callDaysBefore,
     services: services.map((s) => ({ id: s.id, name: s.name, active: !!s.active, times: serviceTimes(s) })),
     tables: db.prepare('SELECT id, name, seats FROM booking_tables WHERE active = 1 ORDER BY id').all(),
   });
+});
+
+/**
+ * Prenotazioni online da confermare con una telefonata: da callDaysBefore giorni prima fino al giorno stesso,
+ * finché qualcuno non le conferma a voce (chi non risponde resta in lista).
+ */
+function toCall() {
+  const days = bookingSettings().callDaysBefore;
+  if (!days) return [];
+  return db.prepare(`SELECT * FROM bookings
+                     WHERE source = 'online' AND status IN ('pending', 'confirmed') AND called_at IS NULL AND phone IS NOT NULL
+                       AND date BETWEEN ? AND ? ORDER BY date, time`).all(today(), addDays(today(), days));
+}
+
+// Esito della telefonata di conferma.
+app.post('/api/staff/bookings/:id/call', requireRole('staff'), (req, res) => {
+  const id = Number(req.params.id);
+  const outcome = String(req.body?.outcome || '');
+  if (!['confirmed', 'noanswer'].includes(outcome)) return res.status(400).json({ error: 'Esito non valido' });
+  const old = bookingById(id);
+  if (!old) return res.status(404).json({ error: 'Prenotazione non trovata' });
+  if (!ACTIVE.includes(old.status)) return res.status(409).json({ error: 'La prenotazione non è più valida' });
+  if (outcome === 'noanswer') {
+    db.prepare(`UPDATE bookings SET call_attempts = call_attempts + 1, last_call_at = datetime('now') WHERE id = ?`).run(id);
+    logBooking(id, 'call', `non risponde (tentativo ${old.call_attempts + 1})`, req.staff.name);
+  } else {
+    db.prepare(`UPDATE bookings SET called_at = datetime('now'), last_call_at = datetime('now'),
+                status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END, updated_at = datetime('now') WHERE id = ?`).run(id);
+    logBooking(id, 'call', old.status === 'pending' ? 'confermata al telefono (era in attesa)' : 'confermata al telefono', req.staff.name);
+    if (old.status === 'pending') notifyBooking(bookingById(id), 'confirmed');
+  }
+  res.json(bookingView(bookingById(id)));
 });
 
 app.get('/api/staff/bookings/pending', requireRole('staff'), (req, res) => {
@@ -958,11 +992,11 @@ app.get('/api/staff/bookings/:id', requireRole('staff'), (req, res) => {
   res.json({ ...bookingView(b), log: log.map((l) => ({ action: l.action, detail: l.detail, by: l.by_name, at: l.created_at })) });
 });
 
-/** Dati di una prenotazione scritta dallo staff: il telefono è facoltativo (chi passa al bancone). */
+/** Dati di una prenotazione scritta dallo staff: anche qui il telefono è obbligatorio, serve per richiamare. */
 function staffBookingInput(b) {
   const v = { ...bookingInput(b), table: cleanText(b?.table, 30) || null };
   if (!v.name) return { error: 'Scrivi il nome' };
-  if (v.phone && !enoughDigits(v.phone)) return { error: 'Numero di telefono non valido' };
+  if (!enoughDigits(v.phone)) return { error: 'Serve il numero di telefono' };
   if (v.email && !validEmail(v.email)) return { error: 'Email non valida' };
   return v;
 }

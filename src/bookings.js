@@ -8,6 +8,7 @@ const RULES = {
   maxPartyOnline: { key: 'booking_max_party', def: 8, min: 1, max: 50 },
   daysAhead: { key: 'booking_days_ahead', def: 30, min: 1, max: 180 },
   noticeMinutes: { key: 'booking_notice_minutes', def: 120, min: 0, max: 2880 },
+  callDaysBefore: { key: 'booking_call_days', def: 2, min: 0, max: 14 }, // 0 = nessuna telefonata di conferma
 };
 
 export function bookingSettings() {
@@ -222,6 +223,7 @@ export function bookingView(b) {
     id: b.id, date: b.date, serviceId: b.service_id, time: b.time, party: b.party,
     name: b.name, phone: b.phone, email: b.email, notes: b.notes, table: b.table_name,
     status: b.status, source: b.source, customerId: b.customer_id, createdAt: b.created_at, updatedAt: b.updated_at,
+    calledAt: b.called_at, callAttempts: b.call_attempts, lastCallAt: b.last_call_at,
   };
 }
 

@@ -54,6 +54,12 @@
       <div id="pending"></div>
     </div>
 
+    <div class="panel hidden no-print" id="call-box">
+      <div class="svc-head"><h2>📞 Da chiamare per conferma</h2><button class="btn ghost small" id="call-copy">Copia</button></div>
+      <p class="muted small" id="call-hint" style="margin:4px 0 0"></p>
+      <div id="call"></div>
+    </div>
+
     <div class="panel hidden" id="search-box">
       <h2>Risultati</h2>
       <div id="search"></div>
@@ -83,8 +89,8 @@
     </div>
     <label for="bk-name">Nome</label>
     <input id="bk-name" type="text" maxlength="60" autocomplete="off">
-    <label for="bk-phone">Telefono <span class="muted small">(facoltativo)</span></label>
-    <input id="bk-phone" type="tel" maxlength="30" autocomplete="off">
+    <label for="bk-phone">Telefono</label>
+    <input id="bk-phone" type="tel" maxlength="30" autocomplete="off" required>
     <label for="bk-table">Tavolo <span class="muted small">(facoltativo)</span></label>
     <input id="bk-table" type="text" maxlength="30" list="tables-list" autocomplete="off">
     <datalist id="tables-list"></datalist>

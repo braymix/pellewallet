@@ -31,6 +31,9 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
   la capienza o in un giorno chiuso dopo un avviso. Ogni modifica è firmata con il PIN. Il libro si apre anche senza rete
   (con gli ultimi giorni scaricati) e si stampa. Dal pannello i proprietari decidono servizi, orari di arrivo, coperti (in tutto
   e per orario), chiusure e giorni speciali, tavoli e regole online (attivazione, massimo di persone, giorni avanti, anticipo minimo).
+  Il telefono è sempre obbligatorio. Nel libro c'è la lista **"Da chiamare per conferma"**: le prenotazioni online
+  dei prossimi 2 giorni (si cambia dal pannello, 0 = mai) con il numero da toccare. Si segna "Ha confermato", "Non risponde"
+  (resta in lista con il numero di tentativi) o "Disdice"; l'elenco si può copiare.
   Le prenotazioni si cancellano dopo 12 mesi.
   Dal libro ogni telefono dello staff può attivare le **notifiche delle nuove richieste** e delle disdette online:
   toccandole si apre il libro sul giorno giusto. Smettono da sole se la persona viene disattivata, cambia PIN o esce dal bancone.

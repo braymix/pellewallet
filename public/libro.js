@@ -45,7 +45,7 @@ function saveCache() {
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ...state, online: undefined })); } catch { /* spazio finito */ }
 }
 
-const state = { days: {}, pending: [], services: [], tables: [], online: true, ...loadCache() };
+const state = { days: {}, pending: [], toCall: [], services: [], tables: [], online: true, ...loadCache() };
 let day = new URLSearchParams(location.search).get('d') || localDate();
 let editing = null;
 
@@ -86,7 +86,9 @@ async function load() {
     for (const p of r.plans) {
       state.days[p.date] = { services: p.services, bookings: r.bookings.filter((b) => b.date === p.date), at: Date.now() };
     }
-    Object.assign(state, { pending: r.pending, services: r.services, tables: r.tables, online: true });
+    Object.assign(state, {
+      pending: r.pending, toCall: r.toCall, callDaysBefore: r.callDaysBefore, services: r.services, tables: r.tables, online: true,
+    });
     saveCache();
   } catch (err) {
     if (err.status === 401) return location.reload();
@@ -130,10 +132,12 @@ function render() {
       : '📴 Sei senza rete e questo giorno non è salvato sul telefono.';
   }
 
-  // Richieste in attesa (di tutti i giorni).
-  $('#pending-box').classList.toggle('hidden', !state.pending.length);
-  const pend = $('#pending');
-  pend.replaceChildren(...state.pending.map((b) => bookingRow(b, { showDate: true })));
+  // Richieste in attesa (di tutti i giorni); quelle dei prossimi giorni si confermano con la telefonata qui sotto.
+  const calling = new Set(state.toCall.map((b) => b.id));
+  const pending = state.pending.filter((b) => !calling.has(b.id));
+  $('#pending-box').classList.toggle('hidden', !pending.length);
+  $('#pending').replaceChildren(...pending.map((b) => bookingRow(b, { showDate: true })));
+  renderCalls();
 
   const box = $('#services');
   box.replaceChildren();
@@ -194,6 +198,7 @@ function bookingRow(b, { showDate = false } = {}) {
     `👥 ${persons(b.party)}`,
     b.table && `🪑 ${b.table}`,
     b.source === 'online' && '🌐 online',
+    b.calledAt && '☎️ confermata al telefono',
   ].filter(Boolean);
   for (const t of bits) meta.append(Object.assign(document.createElement('span'), { textContent: t }));
   if (b.phone) {
@@ -224,6 +229,59 @@ function bookingRow(b, { showDate = false } = {}) {
   }
   return el;
 }
+
+// ---------------------------------------------------------------- telefonate di conferma
+
+const when = (b) => `${dayName(b.date, { weekday: 'short', day: 'numeric', month: 'short' })} ${b.time}`;
+
+function renderCalls() {
+  const list = state.toCall;
+  $('#call-box').classList.toggle('hidden', !list.length);
+  if (!list.length) return;
+  const days = state.callDaysBefore;
+  $('#call-hint').textContent = `Prenotazioni online da oggi ai prossimi ${days === 1 ? 'giorno' : `${days} giorni`}: chiamale per confermare. Escono dalla lista quando le confermate.`;
+  $('#call').replaceChildren(...list.map((b) => {
+    const el = bookingRow(b, { showDate: true });
+    const acts = el.querySelector('.acts');
+    acts.replaceChildren();
+    const mk = (label, cls, fn) => {
+      const btn = document.createElement('button');
+      btn.className = cls;
+      btn.textContent = label;
+      btn.onclick = () => fn(btn);
+      acts.append(btn);
+    };
+    mk('✓ Ha confermato', 'btn small', (btn) => callOutcome(b, 'confirmed', btn));
+    mk('Non risponde', 'btn ghost small', (btn) => callOutcome(b, 'noanswer', btn));
+    mk('Disdice', 'btn danger small', (btn) => setStatus(b, 'cancelled', btn));
+    if (b.callAttempts) {
+      const t = parseDbDate(b.lastCallAt).toLocaleString('it-IT', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      el.querySelector('.meta').append(Object.assign(document.createElement('span'), {
+        textContent: `🔁 non ha risposto ${b.callAttempts === 1 ? '1 volta' : `${b.callAttempts} volte`} (ultima ${t})`,
+      }));
+    }
+    return el;
+  }));
+}
+
+async function callOutcome(b, outcome, button) {
+  if (!state.online) return toast('Senza rete non si può modificare');
+  button.disabled = true;
+  try {
+    await api(`/api/staff/bookings/${b.id}/call`, { method: 'POST', body: { outcome } });
+    toast(outcome === 'confirmed' ? `${b.name}: confermata ✓` : `${b.name}: riproviamo più tardi`);
+    await load();
+  } catch (err) {
+    toast(err.message);
+    button.disabled = false;
+  }
+}
+
+$('#call-copy').onclick = async () => {
+  const text = state.toCall.map((b) => `${when(b)} · ${b.name} (${b.party}) · ${b.phone}`).join('\n');
+  try { await navigator.clipboard.writeText(text); toast('Elenco copiato'); }
+  catch { prompt('Elenco da chiamare:', text); }
+};
 
 async function setStatus(b, status, button, force = false) {
   if (!state.online) return toast('Senza rete non si può modificare');
@@ -352,7 +410,7 @@ async function loadLog(id) {
     box.innerHTML = '<strong>Storico</strong>';
     for (const l of log) {
       const row = document.createElement('div');
-      const what = { request: 'richiesta online', create: 'inserita', edit: 'modificata', status: 'stato' }[l.action] || l.action;
+      const what = { request: 'richiesta online', create: 'inserita', edit: 'modificata', status: 'stato', call: 'telefonata' }[l.action] || l.action;
       row.textContent = `${parseDbDate(l.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${l.by || '—'} · ${what}${l.detail ? ': ' + l.detail : ''}`;
       box.append(row);
     }
