@@ -1418,6 +1418,8 @@ app.put('/api/admin/booking/tables/:id', requireRole('admin'), (req, res) => {
 
 // ---------------------------------------------------------------- statici
 
+// Il manuale d'uso: un solo testo, letto da /guida.
+app.get('/guida.md', (req, res) => res.type('text/markdown; charset=utf-8').sendFile(path.join(__dirname, 'docs/MANUALE.md')));
 app.get('/vendor/jsQR.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/jsqr/dist/jsQR.js')));
 app.use(express.static(path.join(__dirname, 'public'), {
   extensions: ['html'],
