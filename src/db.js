@@ -99,6 +99,18 @@ CREATE TABLE IF NOT EXISTS ledger (
 CREATE INDEX IF NOT EXISTS ledger_customer ON ledger(customer_id, id);
 CREATE INDEX IF NOT EXISTS ledger_date ON ledger(kind, created_at);
 
+-- Casella notifiche personale della tessera.
+CREATE TABLE IF NOT EXISTS inbox (
+  id          INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,                 -- welcome | birthday | unlocked | expiry | expired | gift
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  read_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS inbox_customer ON inbox(customer_id, id);
+
 CREATE TABLE IF NOT EXISTS announcements (
   id         INTEGER PRIMARY KEY,
   title      TEXT NOT NULL,
@@ -116,6 +128,12 @@ if (!customerCols.has('points')) db.exec('ALTER TABLE customers ADD COLUMN point
 if (!customerCols.has('last_activity_at')) db.exec('ALTER TABLE customers ADD COLUMN last_activity_at TEXT');
 if (!customerCols.has('points_warned_at')) db.exec('ALTER TABLE customers ADD COLUMN points_warned_at TEXT');
 db.exec('CREATE INDEX IF NOT EXISTS customers_email ON customers(email)');
+db.exec(`CREATE TABLE IF NOT EXISTS announcement_reads (
+  customer_id     INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  announcement_id INTEGER NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+  read_at         TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (customer_id, announcement_id)
+)`);
 const announcementCols = new Set(db.prepare('PRAGMA table_info(announcements)').all().map((c) => c.name));
 if (!announcementCols.has('deleted_at')) db.exec('ALTER TABLE announcements ADD COLUMN deleted_at TEXT');
 

@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { config } from './src/config.js';
 import { db, tx, getSetting, setSetting, addReward, logEvent, activeRewards } from './src/db.js';
 import { initPush, getPublicKey, sendToCustomer, sendToSubs } from './src/push.js';
+import { notify, inboxFor, markRead } from './src/inbox.js';
 import { startScheduler } from './src/birthday.js';
 import { loyaltySettings, saveLoyaltySettings, pointsFor, activeCatalog, migrateToPoints } from './src/points.js';
 import {
@@ -255,6 +256,11 @@ app.post('/api/signup', (req, res) => {
     addReward(id, 'welcome', config.welcomeRewardDays);
     return { id, code };
   });
+  notify(customer.id, {
+    kind: 'welcome', push: false,
+    title: `Benvenuto, ${firstName(name)}! ☕`,
+    body: `Il primo caffè è offerto da noi: mostra il QR della tessera al bancone. Da ora ogni euro speso diventa punti.`,
+  });
   res.status(201).json({ token, code: customer.code });
 });
 
@@ -298,8 +304,6 @@ const formatReward = (r) => ({ id: r.id, kind: r.kind, label: REWARD_LABELS[r.ki
 
 app.get('/api/me', requireCustomer, (req, res) => {
   const c = req.customer;
-  const news = db.prepare(`SELECT id, title, body, created_at FROM announcements
-                           WHERE created_at > datetime('now', '-30 days') AND deleted_at IS NULL ORDER BY id DESC LIMIT 3`).all();
   res.json({
     businessName: config.businessName,
     name: c.name,
@@ -317,7 +321,7 @@ app.get('/api/me', requireCustomer, (req, res) => {
     hasPassword: !!c.password_hash,
     memberSince: c.created_at,
     rewards: activeRewards(c.id).map(formatReward),
-    news,
+    inbox: inboxFor(c.id),
   });
 });
 
@@ -386,6 +390,12 @@ app.post('/api/me/test-push', requireCustomer, async (req, res) => {
     url: '/card', tag: 'test',
   });
   res.json({ sent });
+});
+
+app.post('/api/me/inbox/read', requireCustomer, (req, res) => {
+  const ids = req.body?.all ? 'all' : Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 100) : [];
+  markRead(req.customer.id, ids, req.body?.read !== false);
+  res.json({ inbox: inboxFor(req.customer.id) });
 });
 
 app.post('/api/me/prefs', requireCustomer, (req, res) => {
@@ -483,10 +493,10 @@ app.post('/api/staff/customer/:code/purchase', requireRole('staff'), (req, res) 
   // Notifica solo quando si sblocca un nuovo premio (il più alto appena raggiunto).
   const unlocked = activeCatalog().filter((i) => i.points > before && i.points <= before + earned).pop();
   if (unlocked) {
-    sendToCustomer(c.id, {
+    notify(c.id, {
+      kind: 'unlocked', url: '/card#premi',
       title: `Hai ${before + earned} punti! ✨`,
       body: `Grazie ${firstName(c.name)}! Ora puoi avere ${unlocked.emoji} ${unlocked.title}: chiedilo quando vuoi.`,
-      url: '/card', tag: 'points',
     }).catch(() => {});
   }
   res.json({ ...staffView(customerById(c.id)), earned, unlocked: unlocked ?? null });
@@ -685,6 +695,9 @@ app.post('/api/admin/customers/:id/adjust', requireRole('admin'), (req, res) => 
     return true;
   });
   if (!ok) return res.status(409).json({ error: 'Cliente non trovato o punti insufficienti' });
+  if (points > 0) {
+    notify(Number(req.params.id), { kind: 'gift', url: '/card#premi', title: `Hai ricevuto ${points} punti 🎁`, body: note }).catch(() => {});
+  }
   res.json({ ok: true });
 });
 
@@ -717,7 +730,7 @@ app.post('/api/admin/announce', requireRole('admin'), async (req, res) => {
   const subs = db.prepare(`SELECT p.* FROM push_subs p JOIN customers c ON c.id = p.customer_id WHERE c.news_opt_in = 1`).all();
   const { lastInsertRowid: id } = db.prepare('INSERT INTO announcements (title, body, recipients) VALUES (?, ?, ?)')
     .run(title, body, new Set(subs.map((s) => s.customer_id)).size);
-  const delivered = await sendToSubs(subs, { title, body, url: '/card#news', tag: `news-${id}` });
+  const delivered = await sendToSubs(subs, { title, body, url: '/card#notifiche', tag: `news-${id}` });
   db.prepare('UPDATE announcements SET delivered = ? WHERE id = ?').run(delivered, id);
   res.json({ id, recipients: subs.length, delivered });
 });

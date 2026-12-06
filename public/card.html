@@ -30,82 +30,117 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
-<main>
-  <div id="welcome" class="notice hidden" style="margin-bottom:16px">
-    🎉 <strong>Benvenuto!</strong> La tessera è pronta e il primo caffè è già tuo: mostra questa schermata al bancone. Da ora ogni euro speso diventa punti.
-  </div>
+<body class="pager-body">
+<div class="pager" id="pager">
 
-  <section class="card" aria-live="polite">
-    <div class="biz" data-biz></div>
-    <div class="who" id="who">…</div>
-    <div class="points-big"><span id="points">0</span> <small>punti</small></div>
-    <div class="bar"><i id="bar" style="width:0"></i></div>
-    <div class="progress" id="progress"></div>
+  <!-- 🔔 Notifiche (a sinistra) -->
+  <section class="page" data-page="notifiche" aria-label="Notifiche">
+    <main>
+      <div class="page-head">
+        <h1>Notifiche</h1>
+        <button class="btn ghost small hidden" id="read-all">Segna tutte come lette</button>
+      </div>
+
+      <div id="vouchers-box" class="hidden">
+        <h2>I tuoi omaggi</h2>
+        <div id="vouchers"></div>
+        <button class="btn secondary small" data-go="tessera" style="margin-bottom:18px">Mostra il QR al bancone →</button>
+      </div>
+
+      <div id="inbox"></div>
+      <p class="muted center hidden" id="inbox-empty" style="margin-top:30px">Nessuna notifica, per ora. ☕</p>
+    </main>
   </section>
 
-  <section id="rewards"></section>
+  <!-- ☕ Tessera (al centro, si apre qui) -->
+  <section class="page" data-page="tessera" aria-label="Tessera">
+    <main>
+      <section class="card" aria-live="polite">
+        <div class="biz" data-biz></div>
+        <div class="who" id="who">…</div>
+        <div class="points-big"><span id="points">0</span> <small>punti</small></div>
+        <div class="bar"><i id="bar" style="width:0"></i></div>
+        <div class="progress" id="progress"></div>
+      </section>
 
-  <section class="panel center">
-    <h2>Il tuo codice</h2>
-    <p class="muted">Mostralo quando paghi: guadagni punti su tutto, al bar e al ristorante.</p>
-    <div class="qr"><img id="qr" alt="Codice QR della tessera"></div>
-    <div class="code" id="code"></div>
+      <button class="chip hidden" id="voucher-chip" data-go="notifiche"></button>
+
+      <section class="panel center">
+        <p class="muted small" style="margin-bottom:10px">Mostralo quando paghi: punti su tutto, al bar e al ristorante.</p>
+        <div class="qr"><img id="qr" alt="Codice QR della tessera"></div>
+        <div class="code" id="code"></div>
+      </section>
+      <p class="muted small center swipe-hint">← notifiche · scorri · premi →</p>
+    </main>
   </section>
 
-  <section class="panel" id="prizes">
-    <h2>🎁 I premi</h2>
-    <p class="muted small" id="rules"></p>
-    <div id="catalog"></div>
+  <!-- 🎁 Premi e movimenti -->
+  <section class="page" data-page="premi" aria-label="Premi e movimenti">
+    <main>
+      <h1>Premi</h1>
+      <section class="panel">
+        <p class="muted small" id="rules"></p>
+        <div id="catalog"></div>
+      </section>
+      <section class="panel" id="history-box">
+        <h2>Movimenti</h2>
+        <div id="history"></div>
+        <p class="muted small hidden" id="history-empty">Ancora nessun movimento: mostra il QR quando paghi.</p>
+      </section>
+    </main>
   </section>
 
-  <section class="panel hidden" id="history-box">
-    <h2>Movimenti</h2>
-    <div id="history"></div>
-  </section>
+  <!-- ⚙️ Impostazioni -->
+  <section class="page" data-page="impostazioni" aria-label="Impostazioni">
+    <main>
+      <h1>Impostazioni</h1>
 
-  <section class="panel" id="notif">
-    <h2>🔔 Notifiche</h2>
-    <p class="muted" id="notif-text">Ti avvisiamo quando sblocchi un premio, per il tuo compleanno e (se vuoi) per qualche novità.</p>
-    <div id="ios-hint" class="notice hidden">
-      Su iPhone le notifiche funzionano solo dall'app: tocca <b>Condividi</b> <span aria-hidden="true">⬆️</span>
-      e poi <b>“Aggiungi alla schermata Home”</b>. Poi apri la tessera da lì e torna qui.
-    </div>
-    <button class="btn" id="enable-push">Attiva le notifiche</button>
-    <button class="btn secondary hidden" id="install">📲 Aggiungi alla schermata Home</button>
-  </section>
+      <section class="panel" id="notif">
+        <h2>🔔 Notifiche sul telefono</h2>
+        <p class="muted" id="notif-text">Ti avvisiamo quando sblocchi un premio, per il tuo compleanno e (se vuoi) per qualche novità.</p>
+        <div id="ios-hint" class="notice hidden">
+          Su iPhone le notifiche funzionano solo dall'app: tocca <b>Condividi</b> <span aria-hidden="true">⬆️</span>
+          e poi <b>“Aggiungi alla schermata Home”</b>. Poi apri la tessera da lì e torna qui.
+        </div>
+        <button class="btn" id="enable-push">Attiva le notifiche</button>
+        <button class="btn secondary hidden" id="install">📲 Aggiungi alla schermata Home</button>
+      </section>
 
-  <section class="panel hidden" id="news">
-    <h2>Novità</h2>
-    <div id="news-list"></div>
-  </section>
+      <section class="panel">
+        <h2>Preferenze</h2>
+        <label class="check"><input type="checkbox" id="newsOptIn">
+          <span>Ricevi le novità del bar e del ristorante</span></label>
+      </section>
 
-  <section class="panel" id="save">
-    <h2>🔒 Non perdere la tessera</h2>
-    <form id="save-form" class="hidden" novalidate>
-      <p class="muted">Aggiungi email e password: se cambi telefono o cancelli il browser, la ritrovi con i tuoi punti.</p>
-      <label for="save-email">Email</label>
-      <input id="save-email" type="email" autocomplete="email" maxlength="120">
-      <label for="save-password">Password <span class="muted small">(almeno 6 caratteri)</span></label>
-      <input id="save-password" type="password" autocomplete="new-password" minlength="6" maxlength="200">
-      <button class="btn" style="margin-top:14px">Salva la tessera</button>
-      <div id="save-err" class="error" role="alert"></div>
-    </form>
-    <p id="saved" class="muted hidden">✅ Tessera protetta. Da un altro telefono la ritrovi con <strong id="saved-email"></strong>
-      e la tua password, dalla pagina <a href="/recover">Recupera la tessera</a>.</p>
-  </section>
+      <section class="panel" id="save">
+        <h2>🔒 Account</h2>
+        <form id="save-form" class="hidden" novalidate>
+          <p class="muted">Aggiungi email e password: se cambi telefono o cancelli il browser, la ritrovi con i tuoi punti.</p>
+          <label for="save-email">Email</label>
+          <input id="save-email" type="email" autocomplete="email" maxlength="120">
+          <label for="save-password">Password <span class="muted small">(almeno 6 caratteri)</span></label>
+          <input id="save-password" type="password" autocomplete="new-password" minlength="6" maxlength="200">
+          <button class="btn" style="margin-top:14px">Salva la tessera</button>
+          <div id="save-err" class="error" role="alert"></div>
+        </form>
+        <p id="saved" class="muted hidden">✅ Tessera protetta. Da un altro telefono la ritrovi con <strong id="saved-email"></strong>
+          e la tua password, dalla pagina <a href="/recover">Recupera la tessera</a>.</p>
+        <p class="muted small" id="stats"></p>
+        <button class="btn ghost small" id="logout">Esci da questo telefono</button>
+        <button class="btn danger small" id="delete">Cancella la mia tessera</button>
+      </section>
 
-  <section class="panel">
-    <h2>Preferenze</h2>
-    <label class="check"><input type="checkbox" id="newsOptIn">
-      <span>Ricevi le novità del bar e del ristorante</span></label>
-    <p class="muted small" id="stats"></p>
-    <button class="btn ghost small" id="logout">Esci da questo telefono</button>
-    <button class="btn danger small" id="delete">Cancella la mia tessera</button>
+      <p class="center small"><a href="/privacy">Privacy</a></p>
+    </main>
   </section>
+</div>
 
-  <p class="center small"><a href="/privacy">Privacy</a></p>
-</main>
+<nav class="tabbar" aria-label="Sezioni">
+  <button data-go="notifiche"><b>🔔</b><span>Notifiche</span><i class="badge-dot hidden" id="unread"></i></button>
+  <button data-go="tessera"><b>☕</b><span>Tessera</span></button>
+  <button data-go="premi"><b>🎁</b><span>Premi</span></button>
+  <button data-go="impostazioni"><b>⚙️</b><span>Impostazioni</span></button>
+</nav>
 <script type="module" src="/card.js"></script>
 </body>
 </html>

@@ -5,10 +5,6 @@ let me = null;
 
 registerSW();
 loadConfig();
-if (new URLSearchParams(location.search).get('welcome')) {
-  $('#welcome').classList.remove('hidden');
-  history.replaceState(null, '', `/card?t=${encodeURIComponent(token)}`);
-}
 
 const REWARD_EMOJI = { welcome: '🎁', stamps: '☕', birthday: '🎂' };
 const euro = (cents) => (cents / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
@@ -49,7 +45,7 @@ function render(data) {
 
   const hist = $('#history');
   hist.replaceChildren();
-  $('#history-box').classList.toggle('hidden', !data.history.length);
+  $('#history-empty').classList.toggle('hidden', !!data.history.length);
   for (const l of data.history) {
     const el = document.createElement('div');
     el.className = 'op' + (l.voided ? ' voided' : '');
@@ -62,9 +58,10 @@ function render(data) {
     hist.append(el);
   }
 
-  // Omaggi da riscattare.
-  const rw = $('#rewards');
+  // Omaggi da riscattare: nella schermata Notifiche, con un richiamo sulla tessera.
+  const rw = $('#vouchers');
   rw.replaceChildren();
+  $('#vouchers-box').classList.toggle('hidden', !data.rewards.length);
   for (const r of data.rewards) {
     const el = document.createElement('div');
     el.className = 'reward';
@@ -72,10 +69,18 @@ function render(data) {
     el.querySelector('.emoji').textContent = REWARD_EMOJI[r.kind] || '🎁';
     el.querySelector('strong').textContent = r.label;
     el.querySelector('span').textContent = r.expiresAt
-      ? `Mostra il codice al bancone · valido fino al ${fmtDate(r.expiresAt)}`
-      : 'Mostra il codice al bancone';
+      ? `Mostra il QR al bancone · valido fino al ${fmtDate(r.expiresAt)}`
+      : 'Mostra il QR al bancone';
     rw.append(el);
   }
+  const chip = $('#voucher-chip');
+  chip.classList.toggle('hidden', !data.rewards.length);
+  chip.innerHTML = '<span></span><span aria-hidden="true">←</span>';
+  chip.firstChild.textContent = data.rewards.length === 1
+    ? `🎁 Hai un omaggio da usare: ${data.rewards[0].label}`
+    : `🎁 Hai ${data.rewards.length} omaggi da usare`;
+
+  renderInbox(data.inbox);
 
   $('#code').textContent = data.code.replace(/(.{4})/, '$1 ');
   $('#save-form').classList.toggle('hidden', data.hasPassword);
@@ -84,19 +89,6 @@ function render(data) {
   else if (!prev && data.email) $('#save-email').value = data.email;
   $('#newsOptIn').checked = data.newsOptIn;
   $('#stats').textContent = `Con noi dal ${fmtDate(data.memberSince, { day: 'numeric', month: 'long', year: 'numeric' })}`;
-
-  $('#news').classList.toggle('hidden', !data.news.length);
-  const list = $('#news-list');
-  list.replaceChildren();
-  for (const item of data.news) {
-    const el = document.createElement('div');
-    el.className = 'news-item';
-    el.innerHTML = '<div class="date"></div><strong></strong><p></p>';
-    el.querySelector('.date').textContent = fmtDate(item.created_at);
-    el.querySelector('strong').textContent = item.title;
-    el.querySelector('p').textContent = item.body;
-    list.append(el);
-  }
 
   closeRemovedNews(data.removedNews);
 
@@ -107,6 +99,43 @@ function render(data) {
     else if (data.points < prev.points) toast('Premio riscattato: buon appetito! 🎁');
   }
 }
+
+const INBOX_EMOJI = { welcome: '👋', birthday: '🎂', unlocked: '✨', expiry: '⏳', expired: '⌛', gift: '🎁', news: '📣' };
+
+function renderInbox(items) {
+  me.inbox = items;
+  const unread = items.filter((m) => !m.read).length;
+  const dot = $('#unread');
+  dot.textContent = unread > 9 ? '9+' : unread;
+  dot.classList.toggle('hidden', !unread);
+  $('#read-all').classList.toggle('hidden', !unread);
+  $('#inbox-empty').classList.toggle('hidden', !!items.length);
+
+  const box = $('#inbox');
+  box.replaceChildren();
+  for (const m of items) {
+    const el = document.createElement('article');
+    el.className = 'msg ' + (m.read ? 'read' : 'unread');
+    el.innerHTML = '<div class="emoji"></div><div class="body"><strong></strong><p></p><div class="meta"><span class="muted small"></span><button class="linklike"></button></div></div>';
+    el.querySelector('.emoji').textContent = INBOX_EMOJI[m.kind] || '🔔';
+    el.querySelector('strong').textContent = m.title;
+    el.querySelector('p').textContent = m.body;
+    el.querySelector('.muted').textContent = (m.kind === 'news' ? 'Novità · ' : '') + fmtDate(m.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const btn = el.querySelector('button');
+    btn.textContent = m.read ? 'Segna da leggere' : '✓ Segna come letta';
+    btn.onclick = () => markRead([m.id], !m.read);
+    box.append(el);
+  }
+}
+
+async function markRead(ids, read = true) {
+  try {
+    const body = ids === 'all' ? { all: true } : { ids, read };
+    const { inbox } = await api('/api/me/inbox/read', { token, method: 'POST', body });
+    renderInbox(inbox);
+  } catch { toast('Non riesco a salvare, riprova'); }
+}
+$('#read-all').addEventListener('click', () => markRead('all'));
 
 // Una notifica già arrivata non si può ritirare dal server: la chiudiamo qui se è ancora nella tendina.
 async function closeRemovedNews(ids) {
@@ -144,13 +173,47 @@ loadQr();
 setInterval(() => document.visibilityState === 'visible' && loadQr(), 30_000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && loadQr());
 
+// ---------------------------------------------------------------- schermate
+
+const pager = $('#pager');
+const pages = [...document.querySelectorAll('.page')].map((p) => p.dataset.page);
+const HASH_ALIAS = { news: 'notifiche' };
+let current = 'tessera';
+
+function goTo(name, smooth = true) {
+  const i = pages.indexOf(HASH_ALIAS[name] || name);
+  if (i < 0) return;
+  pager.scrollTo({ left: i * pager.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+  setActive(pages[i]);
+}
+
+function setActive(name) {
+  if (name === current && document.querySelector('.tabbar .active')) return;
+  current = name;
+  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.go === name));
+  history.replaceState(null, '', `/card?t=${encodeURIComponent(token)}${name === 'tessera' ? '' : '#' + name}`);
+}
+
+let scrollTimer;
+pager.addEventListener('scroll', () => {
+  clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => setActive(pages[Math.round(pager.scrollLeft / pager.clientWidth)]), 60);
+}, { passive: true });
+document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => goTo(b.dataset.go)));
+addEventListener('resize', () => goTo(current, false));
+addEventListener('hashchange', () => goTo(location.hash.slice(1) || 'tessera'));
+
+goTo(location.hash.slice(1) || 'tessera', false);
 await refresh();
-if (location.hash === '#news') $('#news').scrollIntoView({ behavior: 'smooth' });
 
 // Mentre la tessera è aperta al bancone si aggiorna da sola dopo ogni operazione.
 setInterval(() => document.visibilityState === 'visible' && refresh(), 5000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
-navigator.serviceWorker?.addEventListener('message', (e) => e.data?.type === 'refresh' && refresh());
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.type !== 'refresh') return;
+  refresh();
+  if (e.data.hash) goTo(e.data.hash.slice(1));
+});
 
 // ---------------------------------------------------------------- notifiche e installazione
 

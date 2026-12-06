@@ -153,3 +153,62 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--c
 .inline-form { display: grid; grid-template-columns: 3.2rem 1fr 5.5rem; gap: 8px; align-items: center; }
 .inline-form input { padding: 9px 10px; }
 .inline-form .btn + .btn, .op .btn + .btn { margin-top: 0; }
+
+/* --- tessera a schermate (scorrimento orizzontale) --- */
+body.pager-body { padding: 0; height: 100dvh; overflow: hidden; }
+.pager {
+  display: flex; height: 100dvh; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+}
+.pager::-webkit-scrollbar { display: none; }
+.page {
+  flex: 0 0 100%; height: 100%; overflow-y: auto; overscroll-behavior-y: contain;
+  scroll-snap-align: start; scroll-snap-stop: always;
+}
+.page main { padding-top: calc(20px + env(safe-area-inset-top)); padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.page-head h1 { margin: 0; }
+.swipe-hint { margin-top: 4px; opacity: .7; }
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex;
+  background: rgba(255, 250, 243, .94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid #eadccd; padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
+}
+.tabbar button {
+  flex: 1; position: relative; border: 0; background: none; cursor: pointer; font: inherit;
+  display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--muted); padding: 4px 0;
+}
+.tabbar button b { font-size: 1.35rem; filter: grayscale(1); opacity: .6; transition: .2s; }
+.tabbar button span { font-size: .72rem; font-weight: 700; }
+.tabbar button.active { color: var(--coffee); }
+.tabbar button.active b { filter: none; opacity: 1; transform: translateY(-1px); }
+.badge-dot {
+  position: absolute; top: 0; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px; background: #d2452f; color: #fff; font-size: .7rem; font-style: normal; font-weight: 800;
+  display: grid; place-items: center;
+}
+.pager-body .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
+.chip {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 16px;
+  font: inherit; font-weight: 700; color: var(--coffee); background: linear-gradient(120deg, #fff4e0, #fde6c4);
+  border: 2px dashed var(--crema); border-radius: 14px; padding: 12px 14px; cursor: pointer;
+}
+.msg { display: flex; gap: 12px; background: var(--paper); border-radius: 16px; padding: 14px; margin-bottom: 10px; box-shadow: var(--shadow); }
+.msg .emoji { font-size: 1.6rem; flex: none; }
+.msg .body { flex: 1; min-width: 0; }
+.msg .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.msg p { margin: 2px 0 0; font-size: .95rem; }
+.msg.unread { border-left: 4px solid var(--crema); }
+.msg.unread strong::after { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d2452f; margin-left: 6px; vertical-align: middle; }
+.msg.read { opacity: .62; box-shadow: none; }
+.linklike { border: 0; background: none; font: inherit; font-size: .85rem; font-weight: 700; color: var(--coffee); cursor: pointer; padding: 4px 0; white-space: nowrap; }
+/* Schermata Tessera: carta e QR devono stare insieme sopra la barra, anche sui telefoni piccoli. */
+.page[data-page="tessera"] main { padding-top: calc(14px + env(safe-area-inset-top)); }
+.page[data-page="tessera"] .card { padding: 16px 18px; margin-bottom: 12px; }
+.page[data-page="tessera"] .card .who { font-size: 1.25rem; margin: 0 0 6px; }
+.page[data-page="tessera"] .points-big { font-size: 2.2rem; }
+.page[data-page="tessera"] .card .progress { margin-top: 10px; font-size: .9rem; }
+.page[data-page="tessera"] .chip { margin: 0 0 12px; padding: 9px 12px; font-size: .92rem; }
+.page[data-page="tessera"] .panel { padding: 14px; margin-bottom: 8px; }
+.page[data-page="tessera"] .qr img { width: clamp(130px, calc(100dvh - 418px), 230px); height: auto; aspect-ratio: 1; padding: 8px; }
+.page[data-page="tessera"] .code { font-size: 1.05rem; margin-top: 4px; }

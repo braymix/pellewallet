@@ -32,7 +32,7 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
 | Indirizzo   | Per chi        | A cosa serve                                                        |
 |-------------|----------------|---------------------------------------------------------------------|
 | `/`         | clienti        | iscrizione                                                          |
-| `/card`     | clienti        | la tessera: punti, premi, movimenti, omaggi, QR, notifiche          |
+| `/card`     | clienti        | 4 schermate da scorrere: 🔔 notifiche e omaggi · ☕ carta e QR · 🎁 premi e movimenti · ⚙️ impostazioni |
 | `/staff`    | bancone (PIN)  | scanner QR, importo pagato, riscatto premi e omaggi, annulla        |
 | `/admin`    | proprietari    | statistiche, regole e premi, movimenti, staff, novità, clienti      |
 | `/poster`   | proprietari    | poster A5 da stampare con il QR di iscrizione                       |

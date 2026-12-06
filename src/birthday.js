@@ -1,7 +1,7 @@
 import { db, tx, addReward, logEvent } from './db.js';
 import { config } from './config.js';
 import { nowInTz, firstName } from './util.js';
-import { sendToCustomer } from './push.js';
+import { notify } from './inbox.js';
 import { runPointsExpiry, runInactiveCleanup } from './points.js';
 
 /**
@@ -27,11 +27,10 @@ export async function runBirthdayCheck() {
       db.prepare('UPDATE customers SET last_birthday_year = ? WHERE id = ?').run(year, p.id);
       logEvent(p.id, 'birthday');
     });
-    await sendToCustomer(p.id, {
+    await notify(p.id, {
+      kind: 'birthday',
       title: `Buon compleanno, ${firstName(p.name)}! 🎂`,
-      body: `Oggi il caffè te lo offriamo noi. Ti aspettiamo ${config.businessName}!`,
-      url: '/card',
-      tag: 'birthday',
+      body: `Oggi il caffè te lo offriamo noi: lo trovi tra i tuoi omaggi, vale ${config.birthdayRewardDays} giorni. Ti aspettiamo!`,
     });
   }
   if (people.length) console.log(`Compleanni: ${people.length} caffè regalati.`);
