@@ -65,6 +65,7 @@ async function init() {
   $('#add').classList.remove('hidden');
   render();
   load();
+  initPush();
 }
 
 $('#login').addEventListener('submit', async (e) => {
@@ -394,5 +395,84 @@ async function save(force = false) {
 
 f('form').addEventListener('submit', (e) => { e.preventDefault(); save(); });
 $('#add').onclick = () => openSheet(null);
+
+// ---------------------------------------------------------------- notifiche delle nuove richieste
+
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+function b64ToBytes(b64) {
+  const str = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(str, (c) => c.charCodeAt(0));
+}
+
+const currentSub = () => navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).catch(() => null);
+
+function pushState(text, actions = []) {
+  $('#push-box').classList.remove('hidden');
+  $('#push-text').textContent = text;
+  $('#push-acts').replaceChildren(...actions.map(([label, fn, cls = 'btn small']) => {
+    const b = document.createElement('button');
+    b.className = cls;
+    b.textContent = label;
+    b.onclick = fn;
+    return b;
+  }));
+}
+
+async function initPush() {
+  if (!pushSupported) {
+    if (isIOS && !standalone) {
+      pushState('🔔 Per ricevere le nuove richieste come notifica su iPhone: tocca Condividi ⬆️ e poi "Aggiungi alla schermata Home", poi apri il libro da lì.');
+    }
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    return pushState('🔕 Le notifiche sono bloccate nelle impostazioni del browser: riattivale da lì per sapere quando arriva una richiesta.');
+  }
+  const sub = Notification.permission === 'granted' ? await currentSub() : null;
+  const active = sub && (await api(`/api/staff/push?endpoint=${encodeURIComponent(sub.endpoint)}`).catch(() => ({}))).active;
+  if (active) {
+    api('/api/staff/push', { method: 'POST', body: sub.toJSON() }).catch(() => {}); // il browser a volte rinnova l'iscrizione
+    pushState('🔔 Questo telefono riceve una notifica per ogni nuova richiesta e disdetta.', [
+      ['Prova', testPush, 'btn ghost small'],
+      ['Disattiva', disablePush, 'btn ghost small'],
+    ]);
+  } else {
+    pushState('🔔 Vuoi una notifica su questo telefono quando arriva una richiesta di prenotazione?', [['Attiva le notifiche', enablePush]]);
+  }
+}
+
+async function enablePush() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return initPush();
+    const reg = await navigator.serviceWorker.ready;
+    const { publicKey } = await api('/api/vapid');
+    const sub = (await reg.pushManager.getSubscription())
+      || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) }));
+    await api('/api/staff/push', { method: 'POST', body: sub.toJSON() });
+    toast('Notifiche attive 🔔');
+    testPush();
+  } catch (err) {
+    console.error(err);
+    toast('Non sono riuscito ad attivare le notifiche');
+  }
+  initPush();
+}
+
+async function testPush() {
+  const sub = await currentSub();
+  if (sub) api('/api/staff/push/test', { method: 'POST', body: { endpoint: sub.endpoint } }).catch((err) => toast(err.message));
+}
+
+// Toglie solo l'iscrizione dello staff: sullo stesso telefono può esserci la tessera di un cliente con le sue notifiche.
+async function disablePush() {
+  const sub = await currentSub();
+  if (sub) await api('/api/staff/push', { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
+  toast('Notifiche del libro disattivate');
+  initPush();
+}
 
 init();

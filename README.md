@@ -32,6 +32,9 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
   (con gli ultimi giorni scaricati) e si stampa. Dal pannello i proprietari decidono servizi, orari di arrivo, coperti (in tutto
   e per orario), chiusure e giorni speciali, tavoli e regole online (attivazione, massimo di persone, giorni avanti, anticipo minimo).
   Le prenotazioni si cancellano dopo 12 mesi.
+  Dal libro ogni telefono dello staff può attivare le **notifiche delle nuove richieste** e delle disdette online:
+  toccandole si apre il libro sul giorno giusto. Smettono da sole se la persona viene disattivata, cambia PIN o esce dal bancone.
+  Su iPhone il libro va prima aggiunto alla schermata Home (si installa come app "Prenotazioni").
 - **Rispetto per i clienti**: il compleanno senza anno, le novità facoltative e disattivabili, e un pulsante
   per cancellare la tessera e tutti i dati.
 

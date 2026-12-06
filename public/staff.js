@@ -41,6 +41,9 @@ $('#login').addEventListener('submit', async (e) => {
 $('#logout').addEventListener('click', async (e) => {
   e.preventDefault();
   stopScan();
+  // Chi esce dal bancone smette anche di ricevere le notifiche delle prenotazioni su questo telefono.
+  const sub = await navigator.serviceWorker?.getRegistration().then((r) => r?.pushManager.getSubscription()).catch(() => null);
+  if (sub) await api('/api/staff/push', { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
   await api('/api/logout', { method: 'POST' });
   location.reload();
 });

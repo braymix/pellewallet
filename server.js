@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { config } from './src/config.js';
 import { db, tx, getSetting, setSetting, addReward, logEvent, activeRewards } from './src/db.js';
-import { initPush, getPublicKey, sendToCustomer, sendToSubs } from './src/push.js';
+import { initPush, getPublicKey, sendToCustomer, sendToSubs, sendToStaff } from './src/push.js';
 import { notify, inboxFor, markRead } from './src/inbox.js';
 import { startScheduler } from './src/birthday.js';
 import { loyaltySettings, saveLoyaltySettings, pointsFor, activeCatalog, migrateToPoints } from './src/points.js';
@@ -190,10 +190,13 @@ app.get('/api/vapid', (req, res) => res.json({ publicKey: getPublicKey() }));
 // Manifest dinamico: l'app installata riapre sempre la tessera di quel cliente.
 app.get('/manifest.webmanifest', (req, res) => {
   const t = typeof req.query.t === 'string' && /^[\w-]{20,64}$/.test(req.query.t) ? req.query.t : null;
+  // Il libro delle prenotazioni si installa come app a parte sul telefono dello staff (su iPhone serve per le notifiche).
+  const libro = req.query.app === 'libro';
   res.type('application/manifest+json').json({
-    name: `${config.businessName} — Tessera caffè`,
-    short_name: config.businessName,
-    start_url: t ? `/card?t=${t}` : '/',
+    ...(libro && { id: '/libro' }),
+    name: libro ? `${config.businessName} — Prenotazioni` : `${config.businessName} — Tessera caffè`,
+    short_name: libro ? 'Prenotazioni' : config.businessName,
+    start_url: libro ? '/libro' : t ? `/card?t=${t}` : '/',
     scope: '/',
     display: 'standalone',
     background_color: '#f6efe6',
@@ -813,6 +816,7 @@ app.post('/api/booking', (req, res) => {
   });
   if (r.error) return res.status(409).json({ error: r.error });
   const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(r.id);
+  notifyStaff(booking, 'request');
   if (customer) {
     notify(customer.id, {
       kind: 'booking', push: false, url: '/card#tavolo',
@@ -840,10 +844,53 @@ app.post('/api/booking/:token/cancel', (req, res) => {
   if (!publicBookingView(b).canCancel) return res.status(409).json({ error: 'Questa prenotazione non si può più disdire online: chiamaci' });
   db.prepare(`UPDATE bookings SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?`).run(b.id);
   logBooking(b.id, 'status', 'disdetta dal cliente', 'Cliente');
+  notifyStaff(b, 'cancelled');
   res.json(publicBookingView(db.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id)));
 });
 
 // ---------------------------------------------------------------- prenotazioni: staff (libro)
+
+/** Avvisa i telefoni dello staff di una nuova richiesta online o di una disdetta del cliente. */
+function notifyStaff(b, what) {
+  const service = db.prepare('SELECT name FROM booking_services WHERE id = ?').get(b.service_id)?.name ?? '';
+  const when = `${dayLabel(b.date)}, ${service.toLowerCase()} alle ${b.time}`;
+  const [title, body] = what === 'request'
+    ? [`📅 Nuova richiesta: ${b.name}, ${partyLabel(b.party)}`, `${when}${b.notes ? ` · ${b.notes}` : ''}. Tocca per confermare.`]
+    : [`Disdetta: ${b.name}, ${partyLabel(b.party)}`, `${when}. I posti sono di nuovo liberi.`];
+  sendToStaff({ title, body, url: `/libro?d=${b.date}`, tag: `booking-${b.id}` }).catch(() => {});
+}
+
+app.post('/api/staff/push', requireRole('staff'), (req, res) => {
+  const { endpoint, keys } = req.body || {};
+  if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || !keys?.p256dh || !keys?.auth) {
+    return res.status(400).json({ error: 'Iscrizione push non valida' });
+  }
+  const gen = req.staff.id ? db.prepare('SELECT gen FROM staff WHERE id = ?').get(req.staff.id)?.gen ?? 0 : 0;
+  db.prepare(`INSERT INTO staff_push_subs (role, staff_id, gen, endpoint, p256dh, auth) VALUES (?, ?, ?, ?, ?, ?)
+              ON CONFLICT(endpoint) DO UPDATE SET role = excluded.role, staff_id = excluded.staff_id, gen = excluded.gen,
+                p256dh = excluded.p256dh, auth = excluded.auth`)
+    .run(req.role, req.staff.id, gen, endpoint, String(keys.p256dh), String(keys.auth));
+  res.json({ ok: true });
+});
+
+app.get('/api/staff/push', requireRole('staff'), (req, res) => {
+  const endpoint = String(req.query.endpoint || '');
+  res.json({ active: !!db.prepare('SELECT 1 FROM staff_push_subs WHERE endpoint = ?').get(endpoint) });
+});
+
+app.delete('/api/staff/push', requireRole('staff'), (req, res) => {
+  db.prepare('DELETE FROM staff_push_subs WHERE endpoint = ?').run(String(req.body?.endpoint || ''));
+  res.json({ ok: true });
+});
+
+app.post('/api/staff/push/test', requireRole('staff'), async (req, res) => {
+  const sub = db.prepare('SELECT * FROM staff_push_subs WHERE endpoint = ?').get(String(req.body?.endpoint || ''));
+  if (!sub) return res.status(404).json({ error: 'Notifiche non attive su questo telefono' });
+  const sent = await sendToSubs([sub], {
+    title: 'Notifiche del libro attive 🔔', body: 'Ti avvisiamo qui quando arriva una richiesta di prenotazione.', url: '/libro', tag: 'libro-test',
+  }, 'staff_push_subs');
+  res.json({ sent });
+});
 
 const STATUS_LABELS = {
   pending: 'in attesa', confirmed: 'confermata', arrived: 'arrivati', noshow: 'non si sono presentati',

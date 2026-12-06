@@ -5,7 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#2a160c">
   <meta name="robots" content="noindex">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Prenotazioni">
   <title>Prenotazioni — {biz}</title>
+  <link rel="manifest" href="/manifest.webmanifest?app=libro">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -39,6 +43,11 @@
     </div>
 
     <div class="offline hidden" id="offline"></div>
+
+    <div class="notice no-print hidden" id="push-box" style="margin-bottom:14px">
+      <div id="push-text"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" id="push-acts"></div>
+    </div>
 
     <div class="panel hidden no-print" id="pending-box">
       <h2>🔔 Richieste da confermare</h2>

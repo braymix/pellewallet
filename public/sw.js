@@ -17,14 +17,16 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const target = event.notification.data?.url || '/card';
+  const url = new URL(target, self.location.origin);
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) {
-      if (new URL(w.url).pathname.startsWith('/card')) {
-        await w.focus();
-        w.postMessage({ type: 'refresh', hash: new URL(target, self.location.origin).hash });
-        return;
-      }
+      if (new URL(w.url).pathname !== url.pathname) continue;
+      await w.focus();
+      // Il libro si apre sul giorno della prenotazione; la tessera si aggiorna da sola.
+      if (url.pathname === '/libro') await w.navigate(url.href).catch(() => {});
+      else w.postMessage({ type: 'refresh', hash: url.hash });
+      return;
     }
     // /card senza token: la pagina lo recupera dal localStorage.
     await self.clients.openWindow(target);
@@ -34,7 +36,7 @@ self.addEventListener('notificationclick', (event) => {
 // Il libro delle prenotazioni deve aprirsi anche senza rete: per le sue pagine prima la rete,
 // poi l'ultima copia salvata (i dati li tiene la pagina). Tutto il resto passa dalla rete, senza cache,
 // così la tessera è sempre aggiornata.
-const OFFLINE_CACHE = 'libro-v1';
+const OFFLINE_CACHE = 'libro-v2';
 const OFFLINE_PATHS = new Set(['/libro', '/libro.js', '/common.js', '/style.css', '/icons/icon.svg']);
 
 self.addEventListener('fetch', (event) => {

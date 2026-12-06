@@ -204,6 +204,19 @@ CREATE TABLE IF NOT EXISTS booking_log (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS booking_log_booking ON booking_log(booking_id);
+
+-- Telefoni dello staff che ricevono le notifiche delle nuove richieste di prenotazione.
+-- Valgono finché la persona è attiva e non cambia PIN (gen), come le sessioni.
+CREATE TABLE IF NOT EXISTS staff_push_subs (
+  id         INTEGER PRIMARY KEY,
+  role       TEXT NOT NULL,                  -- staff | admin
+  staff_id   INTEGER NOT NULL DEFAULT 0,     -- 0 = PIN condiviso o proprietari
+  gen        INTEGER NOT NULL DEFAULT 0,
+  endpoint   TEXT NOT NULL UNIQUE,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `);
 
 export function getSetting(key) {
