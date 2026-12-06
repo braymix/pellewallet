@@ -112,7 +112,25 @@ async function loadHistory() {
     el.innerHTML = '<strong></strong><div class="small"></div><div class="muted small"></div>';
     el.querySelector('strong').textContent = a.title;
     el.children[1].textContent = a.body;
-    el.children[2].textContent = `${fmtDate(a.created_at, { day: 'numeric', month: 'short', year: 'numeric' })} · ${a.recipients} destinatari · ${a.delivered} consegnate`;
+    el.children[2].textContent = `${fmtDate(a.created_at, { day: 'numeric', month: 'short', year: 'numeric' })} · ${a.recipients} destinatari · ${a.delivered} consegnate`
+      + (a.deleted_at ? ` · eliminata il ${fmtDate(a.deleted_at)}` : '');
+    if (a.deleted_at) {
+      el.style.opacity = '.5';
+    } else {
+      const del = document.createElement('button');
+      del.className = 'btn danger small';
+      del.style.marginTop = '6px';
+      del.textContent = 'Elimina';
+      del.onclick = async () => {
+        if (!confirm(`Eliminare "${a.title}"?\n\nSparisce dalle tessere di tutti. Chi l'ha già ricevuta sul telefono la vede sparire quando riapre la tessera.`)) return;
+        try {
+          await api(`/api/admin/announcements/${a.id}`, { method: 'DELETE' });
+          toast('Novità eliminata');
+          loadHistory();
+        } catch (err) { toast(err.message); }
+      };
+      el.append(del);
+    }
     box.append(el);
   }
 }

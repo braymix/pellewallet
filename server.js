@@ -299,7 +299,7 @@ const formatReward = (r) => ({ id: r.id, kind: r.kind, label: REWARD_LABELS[r.ki
 app.get('/api/me', requireCustomer, (req, res) => {
   const c = req.customer;
   const news = db.prepare(`SELECT id, title, body, created_at FROM announcements
-                           WHERE created_at > datetime('now', '-30 days') ORDER BY id DESC LIMIT 3`).all();
+                           WHERE created_at > datetime('now', '-30 days') AND deleted_at IS NULL ORDER BY id DESC LIMIT 3`).all();
   res.json({
     businessName: config.businessName,
     name: c.name,
@@ -309,6 +309,8 @@ app.get('/api/me', requireCustomer, (req, res) => {
     pointsExpiryMonths: loyaltySettings().pointsExpiryMonths,
     catalog: activeCatalog(),
     history: ledgerView(recentLedger(c.id, 12)),
+    // Novità eliminate dai proprietari: la tessera chiude la notifica se è ancora sul telefono.
+    removedNews: db.prepare(`SELECT id FROM announcements WHERE deleted_at > datetime('now', '-30 days')`).all().map((r) => r.id),
     newsOptIn: !!c.news_opt_in,
     hasBirthday: !!c.birth_month,
     email: c.email,
@@ -688,6 +690,14 @@ app.post('/api/admin/customers/:id/adjust', requireRole('admin'), (req, res) => 
 
 app.get('/api/admin/announcements', requireRole('admin'), (req, res) => {
   res.json(db.prepare('SELECT * FROM announcements ORDER BY id DESC LIMIT 20').all());
+});
+
+// Elimina una novità: sparisce dalle tessere. Resta nello storico (segnata come eliminata) e conta
+// ancora per il limite anti-spam, così eliminarla non permette di mandarne subito un'altra.
+app.delete('/api/admin/announcements/:id', requireRole('admin'), (req, res) => {
+  const r = db.prepare(`UPDATE announcements SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`).run(Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ error: 'Novità non trovata o già eliminata' });
+  res.json({ ok: true });
 });
 
 app.post('/api/admin/announce', requireRole('admin'), async (req, res) => {

@@ -116,6 +116,8 @@ if (!customerCols.has('points')) db.exec('ALTER TABLE customers ADD COLUMN point
 if (!customerCols.has('last_activity_at')) db.exec('ALTER TABLE customers ADD COLUMN last_activity_at TEXT');
 if (!customerCols.has('points_warned_at')) db.exec('ALTER TABLE customers ADD COLUMN points_warned_at TEXT');
 db.exec('CREATE INDEX IF NOT EXISTS customers_email ON customers(email)');
+const announcementCols = new Set(db.prepare('PRAGMA table_info(announcements)').all().map((c) => c.name));
+if (!announcementCols.has('deleted_at')) db.exec('ALTER TABLE announcements ADD COLUMN deleted_at TEXT');
 
 export function getSetting(key) {
   return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;

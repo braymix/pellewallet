@@ -98,12 +98,24 @@ function render(data) {
     list.append(el);
   }
 
+  closeRemovedNews(data.removedNews);
+
   if (prev) {
     if (data.rewards.length > prev.rewards.length) toast('🎉 Hai un nuovo omaggio!');
     else if (data.rewards.length < prev.rewards.length) toast('Buon caffè! ☕');
     else if (data.points > prev.points) toast(`+${data.points - prev.points} punti ✨`);
     else if (data.points < prev.points) toast('Premio riscattato: buon appetito! 🎁');
   }
+}
+
+// Una notifica già arrivata non si può ritirare dal server: la chiudiamo qui se è ancora nella tendina.
+async function closeRemovedNews(ids) {
+  if (!ids?.length) return;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const tags = new Set(ids.map((id) => `news-${id}`));
+    for (const n of (await reg?.getNotifications?.()) ?? []) if (tags.has(n.tag)) n.close();
+  } catch { /* non supportato: pazienza */ }
 }
 
 async function refresh() {
