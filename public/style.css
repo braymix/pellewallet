@@ -120,6 +120,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--c
 .tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 14px; }
 .tabs button { flex: none; font: inherit; font-weight: 700; border: 0; padding: 9px 14px; border-radius: 99px; background: transparent; color: var(--muted); cursor: pointer; }
 .tabs button.active { background: var(--coffee); color: #fff; }
+.menu-tabs { background: var(--paper); border-radius: 99px; padding: 4px; box-shadow: var(--shadow); }
+.menu-tabs button { flex: 1 0 auto; }
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .stat { background: var(--paper); border-radius: 14px; padding: 14px; box-shadow: var(--shadow); }
 .stat b { display: block; font-size: 1.7rem; font-family: Georgia, serif; }
