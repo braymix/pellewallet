@@ -114,16 +114,15 @@ const BOOKING_STATUS = {
 function renderSpecials(list) {
   $('#card-specials-box').classList.toggle('hidden', !list.length);
   $('#card-specials').replaceChildren(...list.map((sd) => {
-    const card = document.createElement('article');
-    card.className = 'special-card';
-    card.innerHTML = '<img alt="" class="hidden"><div class="body"><div class="when"></div><h3></h3><p class="small"></p><div class="acts"><a class="btn small">📅 Prenota</a></div></div>';
-    if (sd.photo) { card.querySelector('img').src = sd.photo; card.querySelector('img').classList.remove('hidden'); }
-    const day = new Date(sd.date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-    card.querySelector('.when').textContent = day + (sd.service ? ` · ${sd.service}` : '');
-    card.querySelector('h3').textContent = sd.title;
-    card.querySelector('p').textContent = sd.description ?? '';
-    card.querySelector('a').href = `/prenota?d=${sd.date}${sd.serviceId ? `&s=${sd.serviceId}` : ''}`;
-    return card;
+    const row = document.createElement('a');
+    row.className = 'special-mini';
+    row.href = `/prenota?d=${sd.date}${sd.serviceId ? `&s=${sd.serviceId}` : ''}`;
+    row.innerHTML = '<span class="thumb">⭐</span><span class="txt"><strong></strong><span class="when"></span></span><span class="go">Prenota ›</span>';
+    if (sd.photo) row.querySelector('.thumb').replaceChildren(Object.assign(document.createElement('img'), { src: sd.photo, alt: '', loading: 'lazy' }));
+    const day = new Date(sd.date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    row.querySelector('.when').textContent = day + (sd.service ? ` · ${sd.service}` : '');
+    row.querySelector('strong').textContent = sd.title;
+    return row;
   }));
 }
 

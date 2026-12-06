@@ -16,11 +16,6 @@
 
   <h1>Il menù 🍽</h1>
 
-  <section id="specials-box" class="hidden">
-    <h2>Giornate speciali</h2>
-    <div id="specials"></div>
-  </section>
-
   <div class="daybar">
     <button class="iconbtn" id="prev" aria-label="Giorno prima">‹</button>
     <label class="day"><span id="day-label"></span><input type="date" id="day-pick" aria-label="Scegli il giorno"></label>
@@ -28,6 +23,11 @@
   </div>
 
   <div id="services"></div>
+
+  <section class="panel hidden" id="specials-box">
+    <h2>Giornate speciali</h2>
+    <div id="specials" class="special-list"></div>
+  </section>
   <a class="btn" id="book" href="/prenota">📅 Prenota un tavolo</a>
 </main>
 <script type="module" src="/menu.js"></script>

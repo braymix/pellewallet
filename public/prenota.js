@@ -151,9 +151,9 @@ async function loadDay(date) {
     if (s.special) {
       const sp = document.createElement('div');
       sp.className = 'special-banner';
-      sp.innerHTML = '<img alt="" class="hidden"><div><strong></strong><div class="small"></div></div>';
+      sp.innerHTML = '<img alt="" class="hidden"><div><span class="tag">⭐ Giornata speciale</span> <strong></strong><div class="small"></div></div>';
       if (s.special.photo) { sp.querySelector('img').src = s.special.photo; sp.querySelector('img').classList.remove('hidden'); }
-      sp.querySelector('strong').textContent = `⭐ ${s.special.title}`;
+      sp.querySelector('strong').textContent = s.special.title;
       sp.querySelector('.small').textContent = s.special.description ?? '';
       box.append(h, sp);
     }

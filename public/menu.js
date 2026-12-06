@@ -37,22 +37,15 @@ async function load() {
 function renderSpecials(list) {
   $('#specials-box').classList.toggle('hidden', !list.length);
   $('#specials').replaceChildren(...list.map((sd) => {
-    const card = el('article', 'special-card');
-    if (sd.photo) card.append(Object.assign(el('img'), { src: sd.photo, alt: '', loading: 'lazy' }));
-    const body = el('div', 'body');
-    body.append(el('div', 'when', `${cap(dayName(sd.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${sd.service ? ' · ' + sd.service : ''}`));
-    body.append(el('h3', '', sd.title));
-    if (sd.description) body.append(el('p', 'small', sd.description));
-    const acts = el('div', 'acts');
-    acts.append(Object.assign(el('a', 'btn small', '📅 Prenota'), { href: bookUrl(sd.date, sd.serviceId) }));
-    if (sd.menuId) {
-      const b = el('button', 'btn ghost small', '🍽 Il menù');
-      b.onclick = () => { day = sd.date; load().then(() => $('#services').scrollIntoView({ behavior: 'smooth' })); };
-      acts.append(b);
-    }
-    body.append(acts);
-    card.append(body);
-    return card;
+    // Tocco sulla riga: si apre il menù di quel giorno qui sopra.
+    const row = Object.assign(el('a', 'special-mini'), { href: `/menu?d=${sd.date}` });
+    const thumb = el('span', 'thumb', sd.photo ? '' : '⭐');
+    if (sd.photo) thumb.append(Object.assign(el('img'), { src: sd.photo, alt: '', loading: 'lazy' }));
+    const txt = el('span', 'txt');
+    txt.append(el('strong', '', sd.title), el('span', 'when', `${cap(dayName(sd.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${sd.service ? ' · ' + sd.service : ''}`));
+    row.append(thumb, txt, el('span', 'go', 'Menù ›'));
+    row.onclick = (e) => { e.preventDefault(); day = sd.date; load().then(() => $('.daybar').scrollIntoView({ behavior: 'smooth' })); };
+    return row;
   }));
 }
 
