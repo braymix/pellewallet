@@ -1133,12 +1133,14 @@ app.get('/api/staff/bookings', requireRole('staff'), (req, res) => {
   const to = addDays(from, days - 1);
   const services = allServices();
   const bookings = db.prepare('SELECT * FROM bookings WHERE date BETWEEN ? AND ? ORDER BY date, time, id').all(from, to);
+  const specials = db.prepare('SELECT date, service_id, title FROM special_days WHERE date BETWEEN ? AND ?').all(from, to);
   const plans = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(from, i);
     // I servizi disattivati compaiono solo se quel giorno hanno ancora prenotazioni.
     const svcs = dayPlan(date, { services }).filter((s) => s.active || bookings.some((b) => b.date === date && b.service_id === s.id));
-    plans.push({ date, services: svcs.map(({ byTime, ...s }) => s) });
+    const special = specials.filter((x) => x.date === date).map((x) => ({ serviceId: x.service_id, title: x.title }));
+    plans.push({ date, services: svcs.map(({ byTime, ...s }) => s), specials: special });
   }
   res.json({
     today: today(),

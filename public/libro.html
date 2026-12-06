@@ -30,50 +30,81 @@
   </form>
 
   <div id="app" class="hidden">
-    <div class="daybar no-print">
-      <button class="iconbtn" id="prev" aria-label="Giorno prima">‹</button>
-      <label class="day"><span id="day-label"></span><input type="date" id="day-pick" aria-label="Scegli il giorno"></label>
-      <button class="iconbtn" id="next" aria-label="Giorno dopo">›</button>
-    </div>
-    <h1 class="print-only" id="print-title"></h1>
-    <div class="row no-print" style="margin-bottom:14px">
-      <button class="btn ghost small" id="today">Oggi</button>
-      <input type="search" id="q" placeholder="Cerca nome o telefono">
-      <button class="btn ghost small" id="print" style="flex:none">🖨</button>
-    </div>
-
     <div class="offline hidden" id="offline"></div>
 
-    <div class="notice no-print hidden" id="push-box" style="margin-bottom:14px">
-      <div id="push-text"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" id="push-acts"></div>
-    </div>
+    <!-- Calendario del mese: coperti di pranzo e cena giorno per giorno -->
+    <section class="view" data-view="calendario">
+      <div class="daybar">
+        <button class="iconbtn" id="m-prev" aria-label="Mese prima">‹</button>
+        <div class="day" id="m-label"></div>
+        <button class="iconbtn" id="m-next" aria-label="Mese dopo">›</button>
+      </div>
+      <div class="panel lcal-box">
+        <div class="lcal lcal-head"><span>lun</span><span>mar</span><span>mer</span><span>gio</span><span>ven</span><span>sab</span><span>dom</span></div>
+        <div class="lcal" id="lcal"></div>
+        <div class="lcal-legend muted small" id="lcal-legend"></div>
+      </div>
+    </section>
 
-    <div class="panel hidden no-print" id="pending-box">
-      <h2>🔔 Richieste da confermare</h2>
-      <div id="pending"></div>
-    </div>
+    <!-- Un giorno: blocchi per servizio e per orario -->
+    <section class="view hidden" data-view="giorno">
+      <div class="daybar no-print">
+        <button class="iconbtn" id="prev" aria-label="Giorno prima">‹</button>
+        <label class="day"><span id="day-label"></span><input type="date" id="day-pick" aria-label="Scegli il giorno"></label>
+        <button class="iconbtn" id="next" aria-label="Giorno dopo">›</button>
+      </div>
+      <div class="row no-print day-tools">
+        <button class="btn ghost small" id="today">Oggi</button>
+        <button class="btn ghost small" id="to-cal">📅 Mese</button>
+        <button class="btn ghost small" id="print" style="flex:none">🖨</button>
+      </div>
+      <h1 class="print-only" id="print-title"></h1>
+      <div id="day-special"></div>
+      <div id="services"></div>
+    </section>
 
-    <div class="panel hidden no-print" id="call-box">
-      <div class="svc-head"><h2>📞 Da chiamare per conferma</h2><button class="btn ghost small" id="call-copy">Copia</button></div>
-      <p class="muted small" id="call-hint" style="margin:4px 0 0"></p>
-      <div id="call"></div>
-    </div>
+    <!-- Da fare: richieste da accettare e telefonate di conferma -->
+    <section class="view hidden" data-view="dafare">
+      <div class="panel hidden" id="pending-box">
+        <h2>🔔 Richieste da confermare</h2>
+        <div id="pending"></div>
+      </div>
+      <div class="panel hidden" id="call-box">
+        <div class="svc-head"><h2>📞 Da chiamare</h2><button class="btn ghost small" id="call-copy">Copia</button></div>
+        <p class="muted small" id="call-hint" style="margin:4px 0 0"></p>
+        <div id="call"></div>
+      </div>
+      <div class="panel center hidden" id="todo-empty">
+        <p style="font-size:2rem;margin:0">✅</p>
+        <p class="muted" style="margin:6px 0 0">Niente da fare: nessuna richiesta in attesa e nessuno da chiamare.</p>
+      </div>
+      <div class="notice hidden" id="push-box">
+        <div id="push-text"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" id="push-acts"></div>
+      </div>
+    </section>
 
-    <div class="panel hidden" id="search-box">
-      <h2>Risultati</h2>
-      <div id="search"></div>
-    </div>
-
-    <div id="services"></div>
+    <!-- Cerca -->
+    <section class="view hidden" data-view="cerca">
+      <input type="search" id="q" placeholder="Cerca nome o telefono" style="margin-bottom:14px">
+      <div class="panel hidden" id="search-box"><div id="search"></div></div>
+    </section>
   </div>
 </main>
 
 <button class="btn fab hidden no-print" id="add">＋ Prenotazione</button>
 
+<nav class="tabbar hidden no-print" id="tabbar" aria-label="Sezioni">
+  <button data-go="calendario"><b>📅</b><span>Calendario</span></button>
+  <button data-go="giorno"><b>📋</b><span>Giorno</span></button>
+  <button data-go="dafare"><b>🔔</b><span>Da fare</span><i class="badge-dot hidden" id="todo-count"></i></button>
+  <button data-go="cerca"><b>🔍</b><span>Cerca</span></button>
+</nav>
+
 <dialog class="sheet" id="sheet">
   <form id="bk-form" novalidate>
     <h2 id="bk-title">Nuova prenotazione</h2>
+    <a class="btn secondary small hidden" id="bk-call" style="margin-bottom:6px">📞 Chiama</a>
     <div class="row">
       <div><label for="bk-date" style="margin-top:4px">Giorno</label><input type="date" id="bk-date" required></div>
       <div><label for="bk-service" style="margin-top:4px">Servizio</label><select id="bk-service"></select></div>
