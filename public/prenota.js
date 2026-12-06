@@ -1,4 +1,4 @@
-import { $, api, toast, loadConfig, registerSW, calendarButton } from '/common.js';
+import { $, api, toast, loadConfig, registerSW, calendarButtons } from '/common.js';
 
 registerSW();
 const cfg = loadConfig();
@@ -38,9 +38,14 @@ function rememberToken(t) {
 
 const party = () => Number.parseInt($('#party').value, 10) || 2;
 
+// Da una notifica o dal menù: /prenota?d=giorno&s=servizio apre direttamente quella giornata.
+const params = new URLSearchParams(location.search);
+const wantedDate = /^\d{4}-\d{2}-\d{2}$/.test(params.get('d') || '') ? params.get('d') : null;
+const wantedService = Number(params.get('s')) || null;
+
 async function init() {
   // Link ricevuto dopo una richiesta: /prenota?r=token
-  const r = new URLSearchParams(location.search).get('r');
+  const r = params.get('r');
   if (r && /^[\w-]{20,64}$/.test(r)) { rememberToken(r); history.replaceState(null, '', '/prenota'); }
 
   if (cardToken) {
@@ -53,7 +58,7 @@ async function init() {
   }
 
   info = await api('/api/booking/info');
-  loadMine();
+  await loadMine();
   if (!info.enabled) {
     $('#closed').classList.remove('hidden');
     if (info.phone) $('#closed-phone').textContent = ` Chiamaci al ${info.phone}, ti aspettiamo!`;
@@ -62,6 +67,15 @@ async function init() {
   $('#flow').classList.remove('hidden');
   $('#party-hint').textContent = `Online fino a ${info.maxPartyOnline} persone.` + (info.phone ? ` Per gruppi più grandi chiamaci al ${info.phone}.` : '');
   month = info.today.slice(0, 8) + '01';
+  if (wantedDate && wantedDate >= info.today && wantedDate <= info.lastDay) {
+    month = wantedDate.slice(0, 8) + '01';
+    picked = { date: wantedDate };
+    await Promise.all([loadDay(wantedDate), loadMonth()]);
+    // Si scorre quando tutto è caricato, altrimenti la pagina si allunga e il punto giusto scappa.
+    const target = wantedService && document.getElementById(`svc-${wantedService}`);
+    (target || $('#day-box')).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
   loadMonth();
 }
 
@@ -104,7 +118,7 @@ async function loadMonth() {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = Number(d.date.slice(8));
-    b.className = d.status;
+    b.className = d.status + (d.special ? ' special' : '');
     b.disabled = !['free', 'few'].includes(d.status);
     b.classList.toggle('sel', d.date === picked.date);
     b.setAttribute('aria-label', `${dayName(d.date)}: ${{ free: 'posti liberi', few: 'pochi posti', full: 'pieno', closed: 'chiuso', out: 'non prenotabile' }[d.status]}`);
@@ -122,10 +136,27 @@ async function loadDay(date) {
   const box = $('#day');
   box.replaceChildren();
   if (!services.length) box.innerHTML = '<p class="muted">Quel giorno siamo chiusi.</p>';
+  else {
+    const menu = document.createElement('a');
+    menu.className = 'small';
+    menu.href = `/menu?d=${date}`;
+    menu.textContent = '🍽 Vedi il menù di questo giorno';
+    box.append(menu);
+  }
   for (const s of services) {
     const h = document.createElement('h3');
     h.textContent = s.name;
+    h.id = `svc-${s.id}`;
     h.style.marginTop = '10px';
+    if (s.special) {
+      const sp = document.createElement('div');
+      sp.className = 'special-banner';
+      sp.innerHTML = '<img alt="" class="hidden"><div><strong></strong><div class="small"></div></div>';
+      if (s.special.photo) { sp.querySelector('img').src = s.special.photo; sp.querySelector('img').classList.remove('hidden'); }
+      sp.querySelector('strong').textContent = `⭐ ${s.special.title}`;
+      sp.querySelector('.small').textContent = s.special.description ?? '';
+      box.append(h, sp);
+    }
     const slots = document.createElement('div');
     slots.className = 'slots';
     for (const sl of s.slots) {
@@ -137,8 +168,8 @@ async function loadDay(date) {
       b.onclick = () => pick(date, s, sl.time);
       slots.append(b);
     }
-    box.append(h);
-    if (s.note) box.append(Object.assign(document.createElement('p'), { className: 'muted small', textContent: s.note }));
+    if (!s.special) box.append(h);
+    if (s.note && !s.special) box.append(Object.assign(document.createElement('p'), { className: 'muted small', textContent: s.note }));
     box.append(slots);
     if (!s.slots.some((x) => x.free)) box.append(Object.assign(document.createElement('p'), { className: 'muted small', textContent: `${s.name}: tutto pieno per ${persons(party())}.` }));
   }
@@ -211,7 +242,7 @@ async function loadMine() {
     if (b.canCancel) {
       el.style.display = 'block';
       el.lastChild.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
-      el.lastChild.append(calendarButton(b, businessName));
+      el.lastChild.append(...calendarButtons(b, businessName));
       const c = document.createElement('button');
       c.className = 'btn ghost small';
       c.textContent = 'Disdici';

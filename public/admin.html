@@ -26,6 +26,7 @@
       <button data-tab="overview" class="active">Panoramica</button>
       <button data-tab="loyalty">Punti e premi</button>
       <button data-tab="booking">Prenotazioni</button>
+      <button data-tab="menus">Menù</button>
       <button data-tab="ledger">Movimenti</button>
       <button data-tab="staff">Staff</button>
       <button data-tab="announce">Novità</button>
@@ -130,6 +131,45 @@
           <input id="nt-name" type="text" maxlength="30" placeholder="Es. T1, Veranda 2" aria-label="Nome del tavolo">
           <input id="nt-seats" type="text" inputmode="numeric" placeholder="posti" aria-label="Posti">
           <button class="btn small" style="grid-column:1/-1">Aggiungi tavolo</button>
+        </form>
+      </div>
+    </section>
+
+    <section data-panel="menus" class="hidden">
+      <div class="panel">
+        <div class="svc-head"><h2>Menù</h2><a class="btn ghost small" href="/menu" target="_blank">Vedi come i clienti</a></div>
+        <p class="muted small">Ogni menù si mostra nei giorni della settimana scelti, per un servizio o per tutti.
+          Un menù senza giorni si usa solo per le giornate speciali.</p>
+        <div id="menus-list"></div>
+        <button class="btn secondary small" id="new-menu" style="margin-top:12px">＋ Nuovo menù</button>
+      </div>
+
+      <div class="panel">
+        <h2>Giornate speciali</h2>
+        <p class="muted small">Una serata a tema o un pranzo delle feste: con un menù speciale (al posto di quelli di tutti i giorni),
+          una foto e, se serve, i coperti di quella giornata. Con "Annuncia" arriva come notifica a chi accetta le novità
+          e toccandola si apre la prenotazione di quel giorno.</p>
+        <div id="specials-list"></div>
+        <form id="special-form" style="margin-top:14px">
+          <h3 id="sp-heading">Nuova giornata speciale</h3>
+          <div class="row">
+            <input id="sp-date" type="date" aria-label="Giorno">
+            <select id="sp-service" aria-label="Servizio"></select>
+          </div>
+          <input id="sp-title" type="text" maxlength="60" placeholder="Es. Serata gnocco fritto" style="margin-top:8px" aria-label="Titolo">
+          <textarea id="sp-desc" maxlength="400" placeholder="Due righe per invogliare: cosa si mangia, musica, prezzo…" style="margin-top:8px;min-height:70px" aria-label="Descrizione"></textarea>
+          <div class="row" style="margin-top:8px">
+            <label style="margin:0">Menù<select id="sp-menu"></select></label>
+            <label style="margin:0">Coperti <span class="muted small">(vuoto = soliti)</span><input id="sp-cap" type="text" inputmode="numeric"></label>
+          </div>
+          <label>Foto</label>
+          <div class="thumbs" id="sp-photo"></div>
+          <input id="sp-file" type="file" accept="image/*" class="hidden">
+          <button type="button" class="btn ghost small" id="sp-pick">📷 Scegli una foto</button>
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn small" id="sp-save">Aggiungi giornata</button>
+            <button type="button" class="btn ghost small hidden" id="sp-cancel">Annulla modifica</button>
+          </div>
         </form>
       </div>
     </section>

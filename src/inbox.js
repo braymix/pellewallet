@@ -22,11 +22,11 @@ export function inboxFor(customerId) {
                                WHERE customer_id = ? AND created_at > datetime('now', ?) ORDER BY id DESC LIMIT 50`)
     .all(customerId, `-${INBOX_DAYS} days`)
     .map((m) => ({ id: `p${m.id}`, kind: m.kind, title: m.title, body: m.body, createdAt: m.created_at, read: !!m.read_at }));
-  const news = db.prepare(`SELECT a.id, a.title, a.body, a.created_at, r.read_at FROM announcements a
+  const news = db.prepare(`SELECT a.id, a.title, a.body, a.url, a.created_at, r.read_at FROM announcements a
                            LEFT JOIN announcement_reads r ON r.announcement_id = a.id AND r.customer_id = ?
                            WHERE a.deleted_at IS NULL AND a.created_at > datetime('now', ?) ORDER BY a.id DESC LIMIT 10`)
     .all(customerId, `-${NEWS_DAYS} days`)
-    .map((a) => ({ id: `n${a.id}`, kind: 'news', title: a.title, body: a.body, createdAt: a.created_at, read: !!a.read_at }));
+    .map((a) => ({ id: `n${a.id}`, kind: 'news', title: a.title, body: a.body, url: a.url, createdAt: a.created_at, read: !!a.read_at }));
   return [...personal, ...news].sort((x, y) => (x.createdAt < y.createdAt ? 1 : x.createdAt > y.createdAt ? -1 : 0));
 }
 

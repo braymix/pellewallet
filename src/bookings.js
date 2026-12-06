@@ -2,6 +2,7 @@ import { db, tx, getSetting, setSetting } from './db.js';
 import { config } from './config.js';
 import { localNow, firstName } from './util.js';
 import { notify } from './inbox.js';
+import { specialFor, hasSpecial, mediaUrl } from './menus.js';
 
 // Regole delle prenotazioni online: modificabili dal pannello dei proprietari, salvate in settings.
 const RULES = {
@@ -124,11 +125,15 @@ function tooSoon(w, date, time) {
 
 function publicServices(w, date, party) {
   if (date < w.today || date > w.lastDay) return [];
-  return dayPlan(date).filter((s) => s.open).map((s) => ({
-    id: s.id, name: s.name, note: s.note,
-    free: Math.max(0, s.capacity - s.covers), capacity: s.capacity,
-    slots: s.times.map((t) => ({ time: t, free: !tooSoon(w, date, t) && slotFree(s, t, party) })),
-  }));
+  return dayPlan(date).filter((s) => s.open).map((s) => {
+    const sd = specialFor(date, s.id);
+    return {
+      id: s.id, name: s.name, note: s.note,
+      special: sd ? { id: sd.id, title: sd.title, description: sd.description, photo: mediaUrl(sd.media_id) } : null,
+      free: Math.max(0, s.capacity - s.covers), capacity: s.capacity,
+      slots: s.times.map((t) => ({ time: t, free: !tooSoon(w, date, t) && slotFree(s, t, party) })),
+    };
+  });
 }
 
 export function bookingInfo() {
@@ -159,7 +164,7 @@ export function publicCalendar(from, days, party) {
       const cap = svcs.reduce((n, s) => n + s.capacity, 0);
       status = !free.length ? 'full' : left < cap * 0.25 ? 'few' : 'free';
     }
-    out.push({ date, status, services: svcs.map((s) => ({ name: s.name, free: s.slots.some((x) => x.free) })) });
+    out.push({ date, status, special: hasSpecial(date), services: svcs.map((s) => ({ name: s.name, free: s.slots.some((x) => x.free) })) });
   }
   return out;
 }
@@ -238,6 +243,57 @@ export function publicBookingView(b) {
     token: b.token, date: b.date, time: b.time, party: b.party, name: b.name, notes: b.notes,
     service, status: b.status, canCancel: future && ['pending', 'confirmed'].includes(b.status),
   };
+}
+
+/** Istante UTC di un orario del locale ("YYYY-MM-DD", "HH:MM"), con l'ora legale giusta. */
+export function localToUtc(date, time, timeZone = config.timeZone) {
+  const naive = Date.parse(`${date}T${time}:00Z`);
+  const offsetAt = (ms) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+    return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`) - ms;
+  };
+  // Due passaggi bastano anche a cavallo del cambio d'ora.
+  let utc = naive - offsetAt(naive);
+  utc = naive - offsetAt(utc);
+  return new Date(utc);
+}
+
+const icsText = (s) => String(s).replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
+const icsDate = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+// Le righe di un .ics non devono superare 75 byte: le più lunghe vanno a capo con uno spazio davanti.
+function icsFold(line) {
+  const out = [];
+  let cur = '';
+  for (const ch of line) {
+    if (Buffer.byteLength(cur + ch) > 74) { out.push(cur); cur = ' '; }
+    cur += ch;
+  }
+  return [...out, cur].join('\r\n');
+}
+
+/** File .ics (calendario di iPhone, Outlook...) di una prenotazione, con un avviso 2 ore prima. */
+export function bookingIcs(b, { businessName, publicUrl }) {
+  const service = db.prepare('SELECT name FROM booking_services WHERE id = ?').get(b.service_id)?.name ?? 'Tavolo';
+  const start = localToUtc(b.date, b.time);
+  const end = new Date(start.getTime() + 2 * 3600_000);
+  const people = b.party === 1 ? '1 persona' : `${b.party} persone`;
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${icsText(businessName)}//Prenotazioni//IT`, 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:booking-${b.token}@${new URL(publicUrl).host}`,
+    `DTSTAMP:${icsDate(new Date())}`,
+    `DTSTART:${icsDate(start)}`,
+    `DTEND:${icsDate(end)}`,
+    `SUMMARY:${icsText(`${service} da ${businessName}`)}`,
+    `LOCATION:${icsText(businessName)}`,
+    `DESCRIPTION:${icsText(`Prenotazione a nome ${b.name}, ${people}.${b.notes ? ' Note: ' + b.notes : ''}\nPer disdire: ${publicUrl}/prenota`)}`,
+    `STATUS:${['cancelled', 'rejected'].includes(b.status) ? 'CANCELLED' : 'CONFIRMED'}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`${service} da ${businessName}`)}`, 'TRIGGER:-PT2H', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR',
+  ];
+  return lines.map(icsFold).join('\r\n') + '\r\n';
 }
 
 // Il promemoria parte dall'ora scelta fino alle 21: chi prenota la sera per il giorno dopo non viene svegliato di notte.

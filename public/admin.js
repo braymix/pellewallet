@@ -40,6 +40,7 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
   if (b.dataset.tab === 'ledger') loadLedger();
   if (b.dataset.tab === 'staff') loadStaff();
   if (b.dataset.tab === 'booking') loadBooking();
+  if (b.dataset.tab === 'menus') loadMenus();
 }));
 
 // ---------------------------------------------------------------- panoramica
@@ -485,5 +486,322 @@ $('#new-table').addEventListener('submit', async (e) => {
     loadBooking();
   } catch (err) { toast(err.message); }
 });
+
+// ---------------------------------------------------------------- menù e giornate speciali
+
+let menusData = null;
+let editingSpecial = null;
+let specialMediaId = null;
+
+/** "12,50" -> 1250; vuoto -> null. */
+const toCents = (v) => (String(v).trim() === '' ? null : Math.round(num(v) * 100));
+const fromCents = (c) => (c === null || c === undefined ? '' : fmtNum(c / 100));
+
+/** Rimpicciolisce la foto nel browser (lato lungo 1600 px, JPEG) e la carica. */
+async function uploadPhoto(file) {
+  let blob = file;
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => null);
+  if (bmp) {
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+  }
+  const res = await fetch('/api/admin/media', { method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Errore ${res.status}`);
+  return data;
+}
+
+async function loadMenus(openId = null) {
+  const open = openId ?? [...document.querySelectorAll('#menus-list details[open]')].map((d) => Number(d.dataset.id));
+  menusData = await api('/api/admin/menus');
+  $('#menus-list').replaceChildren(...menusData.menus.map((m) => menuEditor(m, [].concat(open).includes(m.id))));
+  if (!menusData.menus.length) $('#menus-list').innerHTML = '<p class="muted small">Ancora nessun menù.</p>';
+  renderSpecials();
+}
+
+function menuEditor(m, open) {
+  const det = document.createElement('details');
+  det.className = 'list-item';
+  det.dataset.id = m.id;
+  det.open = open;
+  if (!m.active) det.style.opacity = '.55';
+  const svc = menusData.services.find((s) => s.id === m.serviceId)?.name ?? 'tutti i servizi';
+  const days = m.weekdays ? WEEKDAYS.filter(([d]) => m.weekdays.includes(d)).map(([, l]) => l).join(' ') : 'solo giornate speciali';
+  det.innerHTML = `<summary style="cursor:pointer"><strong></strong> <span class="muted small"></span></summary>
+    <form style="margin-top:10px">
+      <input type="text" name="title" maxlength="60" placeholder="Es. Menù del pranzo" aria-label="Nome del menù">
+      <textarea name="description" maxlength="300" placeholder="Descrizione (facoltativa)" style="margin-top:8px;min-height:56px" aria-label="Descrizione"></textarea>
+      <div class="row" style="margin-top:8px">
+        <label style="margin:0">Prezzo fisso € <span class="muted small">(facoltativo)</span><input type="text" name="price" inputmode="decimal"></label>
+        <label style="margin:0">Servizio<select name="service"></select></label>
+      </div>
+      <label>Giorni</label>
+      <div class="slots days"></div>
+      <label>Piatti</label>
+      <div class="dishes"></div>
+      <button type="button" class="btn ghost small add-dish">＋ Aggiungi piatto</button>
+      <label>Foto</label>
+      <div class="thumbs"></div>
+      <input type="file" accept="image/*" multiple class="hidden">
+      <button type="button" class="btn ghost small add-photo">📷 Aggiungi foto</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+        <button class="btn small">Salva il menù</button>
+        <button type="button" class="btn ghost small toggle"></button>
+        <button type="button" class="btn danger small delete">Elimina</button>
+      </div>
+    </form>`;
+  det.querySelector('strong').textContent = m.title;
+  det.querySelector('summary .muted').textContent = `${days} · ${svc}${m.priceCents !== null ? ` · ${euro(m.priceCents)}` : ''}${m.active ? '' : ' · disattivato'}`;
+  const form = det.querySelector('form');
+  const f = form.elements;
+  f.title.value = m.title;
+  f.description.value = m.description ?? '';
+  f.price.value = fromCents(m.priceCents);
+  f.service.replaceChildren(new Option('Tutti i servizi', ''), ...menusData.services.map((s) => new Option(s.name, s.id)));
+  f.service.value = m.serviceId ?? '';
+
+  let days_ = m.weekdays;
+  for (const [d, label] of WEEKDAYS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.classList.toggle('on', days_.includes(d));
+    b.onclick = () => { days_ = days_.includes(d) ? days_.replace(d, '') : days_ + d; b.classList.toggle('on', days_.includes(d)); };
+    det.querySelector('.days').append(b);
+  }
+
+  // Piatti: sezione, nome, prezzo e descrizione; si spostano con le frecce.
+  const dishes = det.querySelector('.dishes');
+  const sections = [...new Set(m.items.map((i) => i.section).filter(Boolean))];
+  const listId = `sections-${m.id}`;
+  const dl = document.createElement('datalist');
+  dl.id = listId;
+  dl.append(...['Antipasti', 'Primi', 'Secondi', 'Contorni', 'Dolci', 'Bevande', ...sections].filter((x, i, a) => a.indexOf(x) === i).map((x) => new Option(x)));
+  det.append(dl);
+  const dishRow = (it = {}) => {
+    const row = document.createElement('div');
+    row.className = 'dish-edit';
+    row.innerHTML = `<div class="dish-grid">
+        <input type="text" name="section" placeholder="Sezione" list="${listId}" maxlength="40" aria-label="Sezione">
+        <input type="text" name="name" placeholder="Piatto" maxlength="80" aria-label="Piatto">
+        <input type="text" name="price" placeholder="€" inputmode="decimal" aria-label="Prezzo">
+      </div>
+      <div class="dish-grid2">
+        <input type="text" name="desc" placeholder="Descrizione, allergeni… (facoltativa)" maxlength="200" aria-label="Descrizione">
+        <button type="button" class="iconbtn up" aria-label="Su">↑</button><button type="button" class="iconbtn down" aria-label="Giù">↓</button><button type="button" class="iconbtn del" aria-label="Togli">✕</button>
+      </div>`;
+    row.querySelector('[name=section]').value = it.section ?? '';
+    row.querySelector('[name=name]').value = it.name ?? '';
+    row.querySelector('[name=price]').value = fromCents(it.priceCents);
+    row.querySelector('[name=desc]').value = it.description ?? '';
+    row.querySelector('.up').onclick = () => row.previousElementSibling?.before(row);
+    row.querySelector('.down').onclick = () => row.nextElementSibling?.after(row);
+    row.querySelector('.del').onclick = () => row.remove();
+    return row;
+  };
+  dishes.append(...m.items.map(dishRow));
+  det.querySelector('.add-dish').onclick = () => {
+    const last = dishes.lastElementChild?.querySelector('[name=section]').value;
+    const row = dishRow({ section: last });
+    dishes.append(row);
+    row.querySelector('[name=name]').focus();
+  };
+
+  const thumbs = det.querySelector('.thumbs');
+  for (const p of m.photos) {
+    const t = document.createElement('div');
+    t.className = 'thumb';
+    t.innerHTML = '<img alt=""><button type="button" aria-label="Togli la foto">✕</button>';
+    t.querySelector('img').src = p.url;
+    t.querySelector('button').onclick = async () => {
+      if (!confirm('Togliere questa foto dal menù?')) return;
+      try { await api(`/api/admin/menus/${m.id}/photos/${p.id}`, { method: 'DELETE' }); loadMenus(); }
+      catch (err) { toast(err.message); }
+    };
+    thumbs.append(t);
+  }
+  const file = det.querySelector('input[type=file]');
+  det.querySelector('.add-photo').onclick = () => file.click();
+  file.onchange = async () => {
+    const btn = det.querySelector('.add-photo');
+    btn.disabled = true;
+    try {
+      for (const fl of file.files) {
+        btn.textContent = `Carico ${fl.name}…`;
+        const { id } = await uploadPhoto(fl);
+        await api(`/api/admin/menus/${m.id}/photos`, { method: 'POST', body: { mediaId: id } });
+      }
+      toast('Foto aggiunte');
+      loadMenus();
+    } catch (err) {
+      toast(err.message);
+      btn.disabled = false;
+      btn.textContent = '📷 Aggiungi foto';
+    }
+  };
+
+  const collect = (active) => ({
+    title: f.title.value, description: f.description.value, priceCents: toCents(f.price.value),
+    serviceId: f.service.value || null, weekdays: days_, active,
+    items: [...dishes.children].map((r) => ({
+      section: r.querySelector('[name=section]').value, name: r.querySelector('[name=name]').value,
+      priceCents: toCents(r.querySelector('[name=price]').value), description: r.querySelector('[name=desc]').value,
+    })),
+  });
+  const save = async (active) => {
+    try {
+      await api(`/api/admin/menus/${m.id}`, { method: 'PUT', body: collect(active) });
+      toast('Menù salvato');
+      loadMenus();
+    } catch (err) { toast(err.message); }
+  };
+  form.addEventListener('submit', (e) => { e.preventDefault(); save(m.active); });
+  const toggle = det.querySelector('.toggle');
+  toggle.textContent = m.active ? 'Disattiva' : 'Riattiva';
+  toggle.onclick = () => save(!m.active);
+  det.querySelector('.delete').onclick = async () => {
+    if (!confirm(`Eliminare "${m.title}" con piatti e foto? Non si può annullare.`)) return;
+    try { await api(`/api/admin/menus/${m.id}`, { method: 'DELETE' }); toast('Menù eliminato'); loadMenus(); }
+    catch (err) { toast(err.message); }
+  };
+  return det;
+}
+
+$('#new-menu').onclick = async () => {
+  try {
+    const m = await api('/api/admin/menus', { method: 'POST', body: { title: 'Nuovo menù', weekdays: '', items: [] } });
+    await loadMenus([m.id]);
+    document.querySelector(`#menus-list details[data-id="${m.id}"] input[name=title]`)?.select();
+  } catch (err) { toast(err.message); }
+};
+
+// ---------------------------------------------------------------- giornate speciali
+
+function renderSpecials() {
+  const services = Object.fromEntries(menusData.services.map((s) => [s.id, s.name]));
+  const menus = Object.fromEntries(menusData.menus.map((m) => [m.id, m.title]));
+  const box = $('#specials-list');
+  box.replaceChildren();
+  if (!menusData.specials.length) box.innerHTML = '<p class="muted small">Nessuna in programma.</p>';
+  for (const sd of menusData.specials) {
+    const el = document.createElement('div');
+    el.className = 'list-item special-row';
+    el.innerHTML = '<img alt="" class="hidden"><div style="flex:1;min-width:0"><strong></strong><div class="muted small"></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"></div></div>';
+    if (sd.photo) { el.querySelector('img').src = sd.photo; el.querySelector('img').classList.remove('hidden'); }
+    el.querySelector('strong').textContent = sd.title;
+    el.querySelector('.muted').textContent = [
+      `${dayName(sd.date)} · ${sd.serviceId ? services[sd.serviceId] : 'tutto il giorno'}`,
+      sd.menuId ? `menù: ${menus[sd.menuId] ?? '—'}` : 'menù di tutti i giorni',
+      sd.capacity ? `${sd.capacity} coperti` : null,
+      sd.announcedAt ? `annunciata il ${fmtDate(sd.announcedAt)}` : 'non ancora annunciata',
+    ].filter(Boolean).join(' · ');
+    const acts = el.querySelector('div[style*="flex-wrap"]');
+    const mk = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = label; b.onclick = fn; acts.append(b); };
+    mk('📣 Annuncia', 'btn small', () => announceSpecial(sd));
+    mk('Modifica', 'btn ghost small', () => editSpecial(sd));
+    mk('Elimina', 'btn danger small', async () => {
+      if (!confirm(`Eliminare "${sd.title}"? Le prenotazioni di quel giorno restano.`)) return;
+      try { await api(`/api/admin/specials/${sd.id}`, { method: 'DELETE' }); toast('Eliminata'); resetSpecialForm(); loadMenus(); }
+      catch (err) { toast(err.message); }
+    });
+    box.append(el);
+  }
+
+  $('#sp-service').replaceChildren(new Option('Tutto il giorno', ''), ...menusData.services.map((s) => new Option(s.name, s.id)));
+  $('#sp-menu').replaceChildren(new Option('Quelli di tutti i giorni', ''), ...menusData.menus.filter((m) => m.active).map((m) => new Option(m.title, m.id)));
+  $('#sp-date').min = menusData.today;
+  if (editingSpecial) fillSpecialForm(editingSpecial);
+}
+
+function setSpecialPhoto(mediaId, url) {
+  specialMediaId = mediaId;
+  const box = $('#sp-photo');
+  box.replaceChildren();
+  if (!mediaId) return;
+  const t = document.createElement('div');
+  t.className = 'thumb';
+  t.innerHTML = '<img alt=""><button type="button" aria-label="Togli la foto">✕</button>';
+  t.querySelector('img').src = url;
+  t.querySelector('button').onclick = () => setSpecialPhoto(null);
+  box.append(t);
+}
+
+function fillSpecialForm(sd) {
+  $('#sp-heading').textContent = `Modifica: ${sd.title}`;
+  $('#sp-date').value = sd.date;
+  $('#sp-service').value = sd.serviceId ?? '';
+  $('#sp-title').value = sd.title;
+  $('#sp-desc').value = sd.description ?? '';
+  $('#sp-menu').value = sd.menuId ?? '';
+  $('#sp-cap').value = sd.capacity ?? '';
+  setSpecialPhoto(sd.mediaId, sd.photo);
+  $('#sp-save').textContent = 'Salva la giornata';
+  $('#sp-cancel').classList.remove('hidden');
+}
+
+function editSpecial(sd) {
+  editingSpecial = sd;
+  fillSpecialForm(sd);
+  $('#special-form').scrollIntoView({ behavior: 'smooth' });
+}
+
+function resetSpecialForm() {
+  editingSpecial = null;
+  $('#special-form').reset();
+  setSpecialPhoto(null);
+  $('#sp-heading').textContent = 'Nuova giornata speciale';
+  $('#sp-save').textContent = 'Aggiungi giornata';
+  $('#sp-cancel').classList.add('hidden');
+}
+$('#sp-cancel').onclick = resetSpecialForm;
+
+$('#sp-pick').onclick = () => $('#sp-file').click();
+$('#sp-file').onchange = async () => {
+  const fl = $('#sp-file').files[0];
+  if (!fl) return;
+  $('#sp-pick').disabled = true;
+  try {
+    const { id, url } = await uploadPhoto(fl);
+    setSpecialPhoto(id, url);
+  } catch (err) { toast(err.message); }
+  $('#sp-pick').disabled = false;
+  $('#sp-file').value = '';
+};
+
+$('#special-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = {
+    date: $('#sp-date').value, serviceId: $('#sp-service').value || null, title: $('#sp-title').value,
+    description: $('#sp-desc').value, menuId: $('#sp-menu').value || null, mediaId: specialMediaId,
+    capacity: $('#sp-cap').value.trim() === '' ? null : num($('#sp-cap').value),
+  };
+  try {
+    if (editingSpecial) await api(`/api/admin/specials/${editingSpecial.id}`, { method: 'PUT', body });
+    else await api('/api/admin/specials', { method: 'POST', body });
+    toast(editingSpecial ? 'Giornata salvata' : 'Giornata aggiunta: ora puoi annunciarla 📣');
+    resetSpecialForm();
+    loadMenus();
+  } catch (err) { toast(err.message); }
+});
+
+async function announceSpecial(sd, force = false) {
+  if (!force) {
+    if (!stats) await loadStats();
+    const again = sd.announcedAt ? `\n\nL'avete già annunciata il ${fmtDate(sd.announcedAt)}.` : '';
+    if (!confirm(`Mandare "${sd.title}" come notifica a ${stats.newsAudience} persone? Toccandola si apre la prenotazione di quel giorno.${again}`)) return;
+  }
+  try {
+    const r = await api(`/api/admin/specials/${sd.id}/announce`, { method: 'POST', body: { force } });
+    toast(`Annunciata a ${r.delivered} dispositivi 📣`);
+    loadMenus();
+  } catch (err) {
+    if (err.data?.canForce && confirm(`${err.message}\n\nVuoi inviarla comunque?`)) return announceSpecial(sd, true);
+    if (!err.data?.canForce) toast(err.message);
+  }
+}
 
 init();

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5a3320">
+  <title>Il menù — {biz}</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz></span></div>
+  <p class="small hidden" id="back"><a href="/card#tavolo">← Torna alla tessera</a></p>
+
+  <h1>Il menù 🍽</h1>
+
+  <section id="specials-box" class="hidden">
+    <h2>Giornate speciali</h2>
+    <div id="specials"></div>
+  </section>
+
+  <div class="daybar">
+    <button class="iconbtn" id="prev" aria-label="Giorno prima">‹</button>
+    <label class="day"><span id="day-label"></span><input type="date" id="day-pick" aria-label="Scegli il giorno"></label>
+    <button class="iconbtn" id="next" aria-label="Giorno dopo">›</button>
+  </div>
+
+  <div id="services"></div>
+  <a class="btn" id="book" href="/prenota">📅 Prenota un tavolo</a>
+</main>
+<script type="module" src="/menu.js"></script>
+</body>
+</html>

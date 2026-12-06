@@ -35,11 +35,18 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
   dei prossimi 2 giorni (si cambia dal pannello, 0 = mai) con il numero da toccare. Si segna "Ha confermato", "Non risponde"
   (resta in lista con il numero di tentativi) o "Disdice"; l'elenco si può copiare.
   Chi prenota con la tessera riceve un **promemoria il giorno prima** (dalle 10, si cambia dal pannello; 0 = mai)
-  e dalla tessera può disdire o aggiungere la prenotazione a **Google Calendar**.
+  e dalla tessera può disdire o aggiungere la prenotazione a **Google Calendar** o al **calendario di iPhone** (file .ics, con avviso 2 ore prima).
   Le prenotazioni si cancellano dopo 12 mesi.
   Dal libro ogni telefono dello staff può attivare le **notifiche delle nuove richieste** e delle disdette online:
   toccandole si apre il libro sul giorno giusto. Smettono da sole se la persona viene disattivata, cambia PIN o esce dal bancone.
   Su iPhone il libro va prima aggiunto alla schermata Home (si installa come app "Prenotazioni").
+- **Menù e giornate speciali**: dal pannello (scheda Menù) i proprietari creano più menù, con piatti divisi in sezioni,
+  prezzi, un eventuale prezzo fisso e le foto, e scelgono in quali giorni della settimana e per quale servizio si vedono.
+  Le **giornate speciali** (serata gnocco fritto, pranzo di Natale...) hanno titolo, foto, un menù speciale che quel giorno
+  sostituisce gli altri e, se serve, coperti propri (anche per aprire una sera di solito chiusa). Con "Annuncia" arrivano come
+  novità a chi le ha accettate: toccando la notifica si apre la prenotazione di quel giorno. I clienti vedono tutto su `/menu`,
+  nel calendario delle prenotazioni (★) e nella tessera. Le foto sono rimpicciolite dal pannello e stanno nel database, quindi
+  finiscono nel backup notturno.
 - **Rispetto per i clienti**: il compleanno senza anno, le novità facoltative e disattivabili, e un pulsante
   per cancellare la tessera e tutti i dati.
 
@@ -50,8 +57,9 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
 | `/`         | clienti        | iscrizione                                                          |
 | `/card`     | clienti        | 5 schermate da scorrere: 🔔 notifiche e omaggi · ☕ carta e QR · 🎁 premi e movimenti · 📅 prenotazioni · ⚙️ impostazioni |
 | `/staff`    | bancone (PIN)  | scanner QR, importo pagato, riscatto premi e omaggi, annulla        |
-| `/admin`    | proprietari    | statistiche, regole e premi, prenotazioni, movimenti, staff, novità, clienti |
+| `/admin`    | proprietari    | statistiche, regole e premi, prenotazioni, menù e giornate speciali, movimenti, staff, novità, clienti |
 | `/prenota`  | clienti        | calendario dei posti liberi, richiesta e disdetta di una prenotazione |
+| `/menu`     | tutti          | menù del giorno per servizio, foto e giornate speciali              |
 | `/libro`    | staff (PIN)    | libro delle prenotazioni: giorno per giorno, conferme, inserimento e modifiche |
 | `/poster`   | proprietari    | poster A5 da stampare con il QR di iscrizione                       |
 | `/recover`  | clienti        | recupero della tessera con email e password                         |

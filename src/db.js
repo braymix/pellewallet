@@ -226,6 +226,66 @@ if (!bookingCols.has('call_attempts')) db.exec('ALTER TABLE bookings ADD COLUMN 
 if (!bookingCols.has('last_call_at')) db.exec('ALTER TABLE bookings ADD COLUMN last_call_at TEXT');
 if (!bookingCols.has('reminded_at')) db.exec('ALTER TABLE bookings ADD COLUMN reminded_at TEXT');
 
+// Menù, foto e giornate speciali.
+db.exec(`
+-- Foto caricate dai proprietari, salvate nel database così finiscono nel backup notturno.
+CREATE TABLE IF NOT EXISTS media (
+  id         INTEGER PRIMARY KEY,
+  mime       TEXT NOT NULL,
+  data       BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Un menù si mostra nei giorni della settimana indicati (weekdays, '' = solo nelle giornate speciali)
+-- per un servizio (service_id) o per tutti (NULL).
+CREATE TABLE IF NOT EXISTS menus (
+  id          INTEGER PRIMARY KEY,
+  title       TEXT NOT NULL,
+  description TEXT,
+  price_cents INTEGER,                         -- prezzo fisso a persona, se c'è
+  weekdays    TEXT NOT NULL DEFAULT '',
+  service_id  INTEGER REFERENCES booking_services(id) ON DELETE SET NULL,
+  active      INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS menu_items (
+  id          INTEGER PRIMARY KEY,
+  menu_id     INTEGER NOT NULL REFERENCES menus(id) ON DELETE CASCADE,
+  section     TEXT,                            -- es. Antipasti, Primi
+  name        TEXT NOT NULL,
+  description TEXT,
+  price_cents INTEGER,
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS menu_items_menu ON menu_items(menu_id, sort);
+
+CREATE TABLE IF NOT EXISTS menu_photos (
+  id       INTEGER PRIMARY KEY,
+  menu_id  INTEGER NOT NULL REFERENCES menus(id) ON DELETE CASCADE,
+  media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+  sort     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS menu_photos_menu ON menu_photos(menu_id, sort);
+
+-- Giornate speciali (serata gnocco fritto, pranzo di Natale...): menù speciale al posto di quelli
+-- di tutti i giorni, foto, e se serve una capienza diversa (gestita come riga di booking_closures).
+CREATE TABLE IF NOT EXISTS special_days (
+  id           INTEGER PRIMARY KEY,
+  date         TEXT NOT NULL,
+  service_id   INTEGER REFERENCES booking_services(id) ON DELETE CASCADE,
+  title        TEXT NOT NULL,
+  description  TEXT,
+  menu_id      INTEGER REFERENCES menus(id) ON DELETE SET NULL,
+  media_id     INTEGER REFERENCES media(id) ON DELETE SET NULL,
+  closure_id   INTEGER REFERENCES booking_closures(id) ON DELETE SET NULL,
+  announced_at TEXT,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS special_days_date ON special_days(date);
+`);
+if (!announcementCols.has('url')) db.exec('ALTER TABLE announcements ADD COLUMN url TEXT');
+
 export function getSetting(key) {
   return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;
 }

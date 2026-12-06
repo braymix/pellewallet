@@ -23,9 +23,9 @@ self.addEventListener('notificationclick', (event) => {
     for (const w of wins) {
       if (new URL(w.url).pathname !== url.pathname) continue;
       await w.focus();
-      // Il libro si apre sul giorno della prenotazione; la tessera si aggiorna da sola.
-      if (url.pathname === '/libro') await w.navigate(url.href).catch(() => {});
-      else w.postMessage({ type: 'refresh', hash: url.hash });
+      // La tessera si aggiorna da sola; le altre pagine (libro, prenotazioni) si riaprono sull'indirizzo giusto.
+      if (url.pathname === '/card') w.postMessage({ type: 'refresh', hash: url.hash });
+      else await w.navigate(url.href).catch(() => {});
       return;
     }
     // /card senza token: la pagina lo recupera dal localStorage.

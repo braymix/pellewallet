@@ -7,12 +7,13 @@ import { config } from './src/config.js';
 import { db, tx, getSetting, setSetting, addReward, logEvent, activeRewards } from './src/db.js';
 import { initPush, getPublicKey, sendToCustomer, sendToSubs, sendToStaff } from './src/push.js';
 import { notify, inboxFor, markRead } from './src/inbox.js';
+import { menuView, specialView, menusForDay, upcomingSpecials, pruneMedia, sniffImage } from './src/menus.js';
 import { startScheduler } from './src/birthday.js';
 import { loyaltySettings, saveLoyaltySettings, pointsFor, activeCatalog, migrateToPoints } from './src/points.js';
 import {
   bookingSettings, saveBookingSettings, ensureBookingDefaults, bookingInfo, publicDay, publicCalendar, checkBooking,
   dayPlan, allServices, logBooking, bookingView, publicBookingView, validDate, validTime, addDays, today,
-  worseningWarning, serviceTimes, ACTIVE, STATUSES,
+  worseningWarning, serviceTimes, bookingIcs, ACTIVE, STATUSES,
 } from './src/bookings.js';
 import {
   generateCode, generateToken, normalizeCode, nowInTz, REWARD_LABELS, firstName, safeEqual, hashPassword, verifyPassword,
@@ -332,6 +333,7 @@ app.get('/api/me', requireCustomer, (req, res) => {
     rewards: activeRewards(c.id).map(formatReward),
     inbox: inboxFor(c.id),
     bookingEnabled: bookingSettings().enabled,
+    specials: upcomingSpecials(today(), 30).slice(0, 5),
     bookings: db.prepare(`SELECT * FROM bookings WHERE customer_id = ? AND date >= ? ORDER BY date, time LIMIT 10`)
       .all(c.id, addDays(today(), -1)).map(publicBookingView),
   });
@@ -725,26 +727,228 @@ app.delete('/api/admin/announcements/:id', requireRole('admin'), (req, res) => {
   res.json({ ok: true });
 });
 
+/**
+ * Manda una novità a chi ha accettato le novità (e la lascia nella tessera per 30 giorni).
+ * Due invii in meno di announceMinDays giorni solo con force. url: dove porta toccandola.
+ */
+async function sendAnnouncement({ title, body, url = null, force = false }) {
+  const recent = db.prepare(`SELECT created_at FROM announcements WHERE created_at > datetime('now', ?) ORDER BY id DESC LIMIT 1`)
+    .get(`-${config.announceMinDays} days`);
+  if (recent && !force) {
+    return { status: 429, error: `Avete già mandato una novità negli ultimi ${config.announceMinDays} giorni. Meglio non esagerare!`, canForce: true };
+  }
+  const subs = db.prepare(`SELECT p.* FROM push_subs p JOIN customers c ON c.id = p.customer_id WHERE c.news_opt_in = 1`).all();
+  const { lastInsertRowid: id } = db.prepare('INSERT INTO announcements (title, body, url, recipients) VALUES (?, ?, ?, ?)')
+    .run(title, body, url, new Set(subs.map((s) => s.customer_id)).size);
+  const delivered = await sendToSubs(subs, { title, body, url: url || '/card#notifiche', tag: `news-${id}` });
+  db.prepare('UPDATE announcements SET delivered = ? WHERE id = ?').run(delivered, id);
+  return { id, recipients: subs.length, delivered };
+}
+
 app.post('/api/admin/announce', requireRole('admin'), async (req, res) => {
   const title = cleanText(req.body?.title, 60);
   const body = cleanText(req.body?.body, 180);
   if (!title || !body) return res.status(400).json({ error: 'Titolo e testo sono obbligatori' });
+  const r = await sendAnnouncement({ title, body, force: !!req.body?.force });
+  if (r.error) return res.status(r.status).json({ error: r.error, canForce: r.canForce });
+  res.json(r);
+});
 
-  const recent = db.prepare(`SELECT created_at FROM announcements WHERE created_at > datetime('now', ?) ORDER BY id DESC LIMIT 1`)
-    .get(`-${config.announceMinDays} days`);
-  if (recent && !req.body?.force) {
-    return res.status(429).json({
-      error: `Avete già mandato una novità negli ultimi ${config.announceMinDays} giorni. Meglio non esagerare!`,
-      canForce: true,
-    });
+// ---------------------------------------------------------------- menù e giornate speciali
+
+// Foto: arrivano già ridimensionate dal pannello e restano nel database (così sono nel backup).
+app.get('/media/:id', (req, res) => {
+  const m = db.prepare('SELECT mime, data FROM media WHERE id = ?').get(Number(req.params.id));
+  if (!m) return res.status(404).end();
+  res.type(m.mime).set('Cache-Control', 'public, max-age=31536000, immutable').send(Buffer.from(m.data));
+});
+
+app.post('/api/admin/media', requireRole('admin'), express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '4mb' }), (req, res) => {
+  const buf = Buffer.isBuffer(req.body) ? req.body : null;
+  const mime = buf && sniffImage(buf);
+  if (!mime) return res.status(400).json({ error: 'Foto non valida: servono JPEG, PNG o WebP fino a 4 MB' });
+  const { lastInsertRowid: id } = db.prepare('INSERT INTO media (mime, data) VALUES (?, ?)').run(mime, buf);
+  res.status(201).json({ id, url: `/media/${id}` });
+});
+
+// Menù del giorno per i clienti, servizio per servizio, e le prossime giornate speciali.
+app.get('/api/menus', (req, res) => {
+  const date = validDate(req.query.date) ? req.query.date : today();
+  res.json({ date, today: today(), services: menusForDay(date), specials: upcomingSpecials(today()) });
+});
+
+function menuInput(b) {
+  const title = cleanText(b?.title, 60);
+  const description = cleanText(b?.description, 300) || null;
+  const price = b?.priceCents === null || b?.priceCents === '' || b?.priceCents === undefined ? null : Number(b.priceCents);
+  const weekdays = [...new Set(String(b?.weekdays ?? '').split(''))].filter((d) => WEEKDAY_SET.includes(d)).sort().join('');
+  const serviceId = b?.serviceId ? Number(b.serviceId) : null;
+  if (!title) return { error: 'Scrivi il nome del menù' };
+  if (price !== null && (!Number.isInteger(price) || price < 0 || price > 100000)) return { error: 'Prezzo non valido' };
+  if (serviceId && !db.prepare('SELECT 1 FROM booking_services WHERE id = ?').get(serviceId)) return { error: 'Servizio non trovato' };
+  const items = [];
+  for (const it of Array.isArray(b?.items) ? b.items.slice(0, 200) : []) {
+    const name = cleanText(it?.name, 80);
+    if (!name) continue;
+    const p = it?.priceCents === null || it?.priceCents === '' || it?.priceCents === undefined ? null : Number(it.priceCents);
+    if (p !== null && (!Number.isInteger(p) || p < 0 || p > 100000)) return { error: `Prezzo non valido per ${name}` };
+    items.push({ section: cleanText(it?.section, 40) || null, name, description: cleanText(it?.description, 200) || null, priceCents: p });
   }
+  return { title, description, price, weekdays, serviceId, items };
+}
 
-  const subs = db.prepare(`SELECT p.* FROM push_subs p JOIN customers c ON c.id = p.customer_id WHERE c.news_opt_in = 1`).all();
-  const { lastInsertRowid: id } = db.prepare('INSERT INTO announcements (title, body, recipients) VALUES (?, ?, ?)')
-    .run(title, body, new Set(subs.map((s) => s.customer_id)).size);
-  const delivered = await sendToSubs(subs, { title, body, url: '/card#notifiche', tag: `news-${id}` });
-  db.prepare('UPDATE announcements SET delivered = ? WHERE id = ?').run(delivered, id);
-  res.json({ id, recipients: subs.length, delivered });
+function saveMenuItems(menuId, items) {
+  db.prepare('DELETE FROM menu_items WHERE menu_id = ?').run(menuId);
+  const ins = db.prepare('INSERT INTO menu_items (menu_id, section, name, description, price_cents, sort) VALUES (?, ?, ?, ?, ?, ?)');
+  items.forEach((it, i) => ins.run(menuId, it.section, it.name, it.description, it.priceCents, i));
+}
+
+app.get('/api/admin/menus', requireRole('admin'), (req, res) => {
+  res.json({
+    today: today(),
+    menus: db.prepare('SELECT * FROM menus ORDER BY active DESC, id').all().map(menuView),
+    services: db.prepare('SELECT id, name FROM booking_services WHERE active = 1 ORDER BY first_time, id').all(),
+    specials: db.prepare('SELECT * FROM special_days WHERE date >= ? ORDER BY date, id').all(today()).map((sd) => specialView(sd, { admin: true })),
+  });
+});
+
+app.post('/api/admin/menus', requireRole('admin'), (req, res) => {
+  const v = menuInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const id = tx(() => {
+    const { lastInsertRowid } = db.prepare('INSERT INTO menus (title, description, price_cents, weekdays, service_id) VALUES (?, ?, ?, ?, ?)')
+      .run(v.title, v.description, v.price, v.weekdays, v.serviceId);
+    saveMenuItems(lastInsertRowid, v.items);
+    return lastInsertRowid;
+  });
+  res.status(201).json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id)));
+});
+
+app.put('/api/admin/menus/:id', requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const v = menuInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const ok = tx(() => {
+    const r = db.prepare('UPDATE menus SET title = ?, description = ?, price_cents = ?, weekdays = ?, service_id = ?, active = ? WHERE id = ?')
+      .run(v.title, v.description, v.price, v.weekdays, v.serviceId, req.body?.active === false ? 0 : 1, id);
+    if (!r.changes) return false;
+    saveMenuItems(id, v.items);
+    return true;
+  });
+  if (!ok) return res.status(404).json({ error: 'Menù non trovato' });
+  res.json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id)));
+});
+
+app.delete('/api/admin/menus/:id', requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const media = db.prepare('SELECT media_id FROM menu_photos WHERE menu_id = ?').all(id).map((p) => p.media_id);
+  const r = db.prepare('DELETE FROM menus WHERE id = ?').run(id);
+  if (!r.changes) return res.status(404).json({ error: 'Menù non trovato' });
+  media.forEach(pruneMedia);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/menus/:id/photos', requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const mediaId = Number(req.body?.mediaId);
+  if (!db.prepare('SELECT 1 FROM menus WHERE id = ?').get(id)) return res.status(404).json({ error: 'Menù non trovato' });
+  if (!db.prepare('SELECT 1 FROM media WHERE id = ?').get(mediaId)) return res.status(400).json({ error: 'Foto non trovata' });
+  const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM menu_photos WHERE menu_id = ?').get(id).n;
+  db.prepare('INSERT INTO menu_photos (menu_id, media_id, sort) VALUES (?, ?, ?)').run(id, mediaId, sort);
+  res.status(201).json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id)));
+});
+
+app.delete('/api/admin/menus/:id/photos/:photoId', requireRole('admin'), (req, res) => {
+  const p = db.prepare('DELETE FROM menu_photos WHERE id = ? AND menu_id = ? RETURNING media_id').get(Number(req.params.photoId), Number(req.params.id));
+  if (!p) return res.status(404).json({ error: 'Foto non trovata' });
+  pruneMedia(p.media_id);
+  res.json({ ok: true });
+});
+
+function specialInput(b) {
+  const date = String(b?.date ?? '');
+  const serviceId = b?.serviceId ? Number(b.serviceId) : null;
+  const title = cleanText(b?.title, 60);
+  const description = cleanText(b?.description, 400) || null;
+  const menuId = b?.menuId ? Number(b.menuId) : null;
+  const mediaId = b?.mediaId ? Number(b.mediaId) : null;
+  const capacity = b?.capacity === null || b?.capacity === '' || b?.capacity === undefined ? null : Number(b.capacity);
+  if (!validDate(date)) return { error: 'Data non valida' };
+  if (date < today()) return { error: 'La data è già passata' };
+  if (!title) return { error: 'Scrivi il titolo della giornata' };
+  if (serviceId && !db.prepare('SELECT 1 FROM booking_services WHERE id = ?').get(serviceId)) return { error: 'Servizio non trovato' };
+  if (menuId && !db.prepare('SELECT 1 FROM menus WHERE id = ?').get(menuId)) return { error: 'Menù non trovato' };
+  if (mediaId && !db.prepare('SELECT 1 FROM media WHERE id = ?').get(mediaId)) return { error: 'Foto non trovata' };
+  if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 2000)) return { error: 'Coperti non validi' };
+  return { date, serviceId, title, description, menuId, mediaId, capacity };
+}
+
+/**
+ * La capienza di una giornata speciale è una riga delle chiusure/capienze del giorno, che si crea,
+ * si aggiorna o si toglie insieme alla giornata. Così si può anche aprire una sera di solito chiusa.
+ */
+function syncSpecialCapacity(specialId, v) {
+  const sd = db.prepare('SELECT closure_id FROM special_days WHERE id = ?').get(specialId);
+  if (sd.closure_id) db.prepare('DELETE FROM booking_closures WHERE id = ?').run(sd.closure_id);
+  let closureId = null;
+  if (v.capacity !== null) {
+    db.prepare('DELETE FROM booking_closures WHERE date = ? AND service_id IS ?').run(v.date, v.serviceId);
+    closureId = db.prepare('INSERT INTO booking_closures (date, service_id, capacity, note) VALUES (?, ?, ?, ?)')
+      .run(v.date, v.serviceId, v.capacity, v.title).lastInsertRowid;
+  }
+  db.prepare('UPDATE special_days SET closure_id = ? WHERE id = ?').run(closureId, specialId);
+}
+
+app.post('/api/admin/specials', requireRole('admin'), (req, res) => {
+  const v = specialInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const id = tx(() => {
+    const { lastInsertRowid } = db.prepare(`INSERT INTO special_days (date, service_id, title, description, menu_id, media_id)
+                                            VALUES (?, ?, ?, ?, ?, ?)`).run(v.date, v.serviceId, v.title, v.description, v.menuId, v.mediaId);
+    syncSpecialCapacity(lastInsertRowid, v);
+    return lastInsertRowid;
+  });
+  res.status(201).json(specialView(db.prepare('SELECT * FROM special_days WHERE id = ?').get(id), { admin: true }));
+});
+
+app.put('/api/admin/specials/:id', requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const v = specialInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const old = db.prepare('SELECT * FROM special_days WHERE id = ?').get(id);
+  if (!old) return res.status(404).json({ error: 'Giornata non trovata' });
+  tx(() => {
+    db.prepare('UPDATE special_days SET date = ?, service_id = ?, title = ?, description = ?, menu_id = ?, media_id = ? WHERE id = ?')
+      .run(v.date, v.serviceId, v.title, v.description, v.menuId, v.mediaId, id);
+    syncSpecialCapacity(id, v);
+  });
+  if (old.media_id !== v.mediaId) pruneMedia(old.media_id);
+  res.json(specialView(db.prepare('SELECT * FROM special_days WHERE id = ?').get(id), { admin: true }));
+});
+
+app.delete('/api/admin/specials/:id', requireRole('admin'), (req, res) => {
+  const sd = db.prepare('SELECT * FROM special_days WHERE id = ?').get(Number(req.params.id));
+  if (!sd) return res.status(404).json({ error: 'Giornata non trovata' });
+  tx(() => {
+    if (sd.closure_id) db.prepare('DELETE FROM booking_closures WHERE id = ?').run(sd.closure_id);
+    db.prepare('DELETE FROM special_days WHERE id = ?').run(sd.id);
+  });
+  pruneMedia(sd.media_id);
+  res.json({ ok: true });
+});
+
+// Annuncia la giornata speciale: toccando la notifica si apre la prenotazione proprio di quel giorno.
+app.post('/api/admin/specials/:id/announce', requireRole('admin'), async (req, res) => {
+  const sd = db.prepare('SELECT * FROM special_days WHERE id = ?').get(Number(req.params.id));
+  if (!sd) return res.status(404).json({ error: 'Giornata non trovata' });
+  const title = cleanText(req.body?.title, 60) || sd.title;
+  const body = cleanText(req.body?.body, 180)
+    || cleanText(`${dayLabel(sd.date).replace(/^./, (c) => c.toUpperCase())}${sd.description ? `: ${sd.description}` : ''}. Prenota il tuo tavolo!`, 180);
+  const url = `/prenota?d=${sd.date}${sd.service_id ? `&s=${sd.service_id}` : ''}`;
+  const r = await sendAnnouncement({ title, body, url, force: !!req.body?.force });
+  if (r.error) return res.status(r.status).json({ error: r.error, canForce: r.canForce });
+  db.prepare(`UPDATE special_days SET announced_at = datetime('now') WHERE id = ?`).run(sd.id);
+  res.json(r);
 });
 
 // ---------------------------------------------------------------- prenotazioni: clienti
@@ -836,6 +1040,16 @@ app.get('/api/booking/mine', (req, res) => {
                            WHERE (token IN (SELECT value FROM json_each(?)) OR customer_id = ?) AND date >= ?
                            ORDER BY date, time LIMIT 20`).all(JSON.stringify(tokens), customer?.id ?? -1, addDays(today(), -1));
   res.json(rows.map(publicBookingView));
+});
+
+// File .ics per aggiungere la prenotazione al calendario di iPhone (o Outlook). Il token è quello del link del cliente.
+app.get('/api/booking/:token/calendar.ics', (req, res) => {
+  const b = db.prepare('SELECT * FROM bookings WHERE token = ?').get(String(req.params.token));
+  if (!b) return res.status(404).json({ error: 'Prenotazione non trovata' });
+  res.type('text/calendar; charset=utf-8')
+    .set('Content-Disposition', 'inline; filename="prenotazione.ics"')
+    .set('Cache-Control', 'no-store')
+    .send(bookingIcs(b, { businessName: config.businessName, publicUrl: config.publicUrl }));
 });
 
 app.post('/api/booking/:token/cancel', (req, res) => {

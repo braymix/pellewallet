@@ -59,13 +59,17 @@ export function googleCalendarUrl(b, businessName) {
   return `https://calendar.google.com/calendar/render?${params}`;
 }
 
-/** Pulsante-link "📅 Google Calendar" per una prenotazione. */
-export function calendarButton(b, businessName) {
-  const a = document.createElement('a');
-  a.className = 'btn ghost small';
-  a.href = googleCalendarUrl(b, businessName);
-  a.target = '_blank';
-  a.rel = 'noopener';
-  a.textContent = '📅 Google Calendar';
-  return a;
+/** Pulsanti-link per aggiungere una prenotazione a Google Calendar o al calendario di iPhone (.ics). */
+export function calendarButtons(b, businessName) {
+  const google = document.createElement('a');
+  google.className = 'btn ghost small';
+  google.href = googleCalendarUrl(b, businessName);
+  google.target = '_blank';
+  google.rel = 'noopener';
+  google.textContent = '📅 Google Calendar';
+  const ics = document.createElement('a');
+  ics.className = 'btn ghost small';
+  ics.href = `/api/booking/${encodeURIComponent(b.token)}/calendar.ics`;
+  ics.textContent = '📆 Calendario iPhone';
+  return [google, ics];
 }
