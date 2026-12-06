@@ -3,7 +3,7 @@ import { config } from './config.js';
 import { nowInTz, firstName } from './util.js';
 import { notify } from './inbox.js';
 import { runPointsExpiry, runInactiveCleanup } from './points.js';
-import { runBookingCleanup } from './bookings.js';
+import { runBookingCleanup, runBookingReminders } from './bookings.js';
 
 /**
  * Regala il caffè di compleanno a chi compie gli anni oggi (fuso del locale),
@@ -44,6 +44,7 @@ export function startScheduler() {
     runPointsExpiry().catch((e) => console.error('Errore scadenza punti', e));
     try { runInactiveCleanup(); } catch (e) { console.error('Errore pulizia tessere inattive', e); }
     try { runBookingCleanup(); } catch (e) { console.error('Errore pulizia prenotazioni', e); }
+    runBookingReminders().catch((e) => console.error('Errore promemoria prenotazioni', e));
   };
   setTimeout(tick, 5_000);
   setInterval(tick, 10 * 60_000);

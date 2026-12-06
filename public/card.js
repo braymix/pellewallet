@@ -1,4 +1,4 @@
-import { $, api, toast, fmtDate, loadConfig, registerSW } from '/common.js';
+import { $, api, toast, fmtDate, loadConfig, registerSW, calendarButton } from '/common.js';
 
 const token = localStorage.getItem('pw_token');
 let me = null;
@@ -117,11 +117,29 @@ function renderBookings(list) {
   for (const b of list) {
     const el = document.createElement('div');
     el.className = 'op' + (['cancelled', 'rejected'].includes(b.status) ? ' voided' : '');
-    el.innerHTML = '<div><strong></strong><div class="muted small"></div><div class="small"></div></div>';
+    el.innerHTML = '<div><strong></strong><div class="muted small"></div><div class="small"></div></div><div></div>';
     const day = new Date(b.date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     el.querySelector('strong').textContent = `${day.charAt(0).toUpperCase() + day.slice(1)} alle ${b.time}`;
     el.querySelector('.muted').textContent = `${b.service} · ${b.party === 1 ? '1 persona' : `${b.party} persone`}`;
     el.querySelector('.small:not(.muted)').textContent = BOOKING_STATUS[b.status] || b.status;
+    if (b.canCancel) {
+      // Pulsanti in riga sotto la prenotazione: sul telefono non c'è spazio di fianco.
+      el.style.display = 'block';
+      el.lastChild.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+      el.lastChild.append(calendarButton(b, me.businessName));
+      const c = document.createElement('button');
+      c.className = 'btn ghost small';
+      c.textContent = 'Disdici';
+      c.onclick = async () => {
+        if (!confirm(`Disdire la prenotazione di ${day} alle ${b.time}?`)) return;
+        try {
+          await api(`/api/booking/${b.token}/cancel`, { method: 'POST' });
+          toast('Prenotazione disdetta. Grazie di averci avvisato!');
+          refresh();
+        } catch (err) { toast(err.message); }
+      };
+      el.lastChild.append(c);
+    }
     box.append(el);
   }
 }

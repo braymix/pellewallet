@@ -1,6 +1,7 @@
 import { db, tx, getSetting, setSetting } from './db.js';
 import { config } from './config.js';
-import { localNow } from './util.js';
+import { localNow, firstName } from './util.js';
+import { notify } from './inbox.js';
 
 // Regole delle prenotazioni online: modificabili dal pannello dei proprietari, salvate in settings.
 const RULES = {
@@ -9,6 +10,7 @@ const RULES = {
   daysAhead: { key: 'booking_days_ahead', def: 30, min: 1, max: 180 },
   noticeMinutes: { key: 'booking_notice_minutes', def: 120, min: 0, max: 2880 },
   callDaysBefore: { key: 'booking_call_days', def: 2, min: 0, max: 14 }, // 0 = nessuna telefonata di conferma
+  reminderHour: { key: 'booking_reminder_hour', def: 10, min: 0, max: 20 }, // 0 = nessun promemoria
 };
 
 export function bookingSettings() {
@@ -236,6 +238,38 @@ export function publicBookingView(b) {
     token: b.token, date: b.date, time: b.time, party: b.party, name: b.name, notes: b.notes,
     service, status: b.status, canCancel: future && ['pending', 'confirmed'].includes(b.status),
   };
+}
+
+// Il promemoria parte dall'ora scelta fino alle 21: chi prenota la sera per il giorno dopo non viene svegliato di notte.
+const REMINDER_LAST_HOUR = 21;
+
+/**
+ * Il giorno prima ricorda la prenotazione confermata a chi ha prenotato con la tessera (notifica e casella).
+ * Una volta sola; non a chi ha prenotato da meno di 6 ore, che se la ricorda di sicuro.
+ */
+export async function runBookingReminders() {
+  const { reminderHour } = bookingSettings();
+  if (!reminderHour) return 0;
+  const now = localNow(config.timeZone);
+  const hour = Math.floor(now.minutes / 60);
+  if (hour < reminderHour || hour >= REMINDER_LAST_HOUR) return 0;
+
+  const rows = db.prepare(`
+    SELECT b.*, s.name AS service, c.name AS customer_name FROM bookings b
+    JOIN customers c ON c.id = b.customer_id JOIN booking_services s ON s.id = b.service_id
+    WHERE b.date = ? AND b.status = 'confirmed' AND b.reminded_at IS NULL
+      AND b.created_at < datetime('now', '-6 hours')`).all(addDays(now.date, 1));
+  for (const b of rows) {
+    db.prepare(`UPDATE bookings SET reminded_at = datetime('now') WHERE id = ?`).run(b.id);
+    await notify(b.customer_id, {
+      kind: 'booking', url: '/card#tavolo',
+      title: `A domani, ${firstName(b.customer_name)}! 🍽`,
+      body: `Ti aspettiamo domani a ${b.service.toLowerCase()} alle ${b.time}, ${b.party === 1 ? '1 persona' : `${b.party} persone`}. `
+        + 'Se non riesci a venire disdici dalla tessera, così liberiamo il tavolo.',
+    });
+  }
+  if (rows.length) console.log(`Prenotazioni: ${rows.length} promemoria per domani.`);
+  return rows.length;
 }
 
 // Le prenotazioni restano nel libro per BOOKING_KEEP_MONTHS mesi, poi si cancellano (lo dice l'informativa).

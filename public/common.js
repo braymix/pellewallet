@@ -38,3 +38,34 @@ export async function loadConfig() {
 export function registerSW() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
+
+/**
+ * Link "Aggiungi a Google Calendar" per una prenotazione. L'orario è quello del locale (fuso di Roma)
+ * e si tiene il tavolo per due ore.
+ */
+export function googleCalendarUrl(b, businessName) {
+  const start = new Date(`${b.date}T${b.time}:00Z`);
+  const end = new Date(start.getTime() + 2 * 3600_000);
+  const fmt = (d) => d.toISOString().slice(0, 19).replace(/[-:]/g, '');
+  const people = b.party === 1 ? '1 persona' : `${b.party} persone`;
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `${b.service || 'Tavolo'} da ${businessName}`,
+    dates: `${fmt(start)}/${fmt(end)}`,
+    ctz: 'Europe/Rome',
+    details: `Prenotazione a nome ${b.name}, ${people}.${b.notes ? ' Note: ' + b.notes : ''}\nPer disdire: ${location.origin}/prenota`,
+    location: businessName,
+  });
+  return `https://calendar.google.com/calendar/render?${params}`;
+}
+
+/** Pulsante-link "📅 Google Calendar" per una prenotazione. */
+export function calendarButton(b, businessName) {
+  const a = document.createElement('a');
+  a.className = 'btn ghost small';
+  a.href = googleCalendarUrl(b, businessName);
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = '📅 Google Calendar';
+  return a;
+}

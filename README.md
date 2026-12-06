@@ -34,6 +34,8 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
   Il telefono è sempre obbligatorio. Nel libro c'è la lista **"Da chiamare per conferma"**: le prenotazioni online
   dei prossimi 2 giorni (si cambia dal pannello, 0 = mai) con il numero da toccare. Si segna "Ha confermato", "Non risponde"
   (resta in lista con il numero di tentativi) o "Disdice"; l'elenco si può copiare.
+  Chi prenota con la tessera riceve un **promemoria il giorno prima** (dalle 10, si cambia dal pannello; 0 = mai)
+  e dalla tessera può disdire o aggiungere la prenotazione a **Google Calendar**.
   Le prenotazioni si cancellano dopo 12 mesi.
   Dal libro ogni telefono dello staff può attivare le **notifiche delle nuove richieste** e delle disdette online:
   toccandole si apre il libro sul giorno giusto. Smettono da sole se la persona viene disattivata, cambia PIN o esce dal bancone.

@@ -330,6 +330,7 @@ async function loadBooking() {
   $('#br-days').value = r.daysAhead;
   $('#br-notice').value = fmtNum(r.noticeMinutes / 60);
   $('#br-call').value = r.callDaysBefore;
+  $('#br-reminder').value = r.reminderHour;
 
   $('#services-list').replaceChildren(...booking.services.map(serviceForm));
   $('#new-service').replaceChildren(serviceForm(null));
@@ -451,6 +452,7 @@ $('#br-form').addEventListener('submit', async (e) => {
       enabled: $('#br-enabled').checked ? 1 : 0, phone: $('#br-phone').value,
       maxPartyOnline: num($('#br-max').value), daysAhead: num($('#br-days').value),
       noticeMinutes: Math.round(num($('#br-notice').value) * 60), callDaysBefore: num($('#br-call').value),
+      reminderHour: num($('#br-reminder').value),
     }});
     toast('Salvato');
     loadBooking();

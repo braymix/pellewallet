@@ -1,7 +1,7 @@
-import { $, api, toast, loadConfig, registerSW } from '/common.js';
+import { $, api, toast, loadConfig, registerSW, calendarButton } from '/common.js';
 
 registerSW();
-loadConfig();
+const cfg = loadConfig();
 
 // Chi ha la tessera prenota con i suoi dati e riceve la conferma come notifica.
 const cardToken = localStorage.getItem('pw_token');
@@ -200,6 +200,7 @@ async function loadMine() {
   $('#mine-box').classList.toggle('hidden', !rows.length);
   const box = $('#mine');
   box.replaceChildren();
+  const { businessName } = await cfg;
   for (const b of rows) {
     const el = document.createElement('div');
     el.className = 'op' + (['cancelled', 'rejected'].includes(b.status) ? ' voided' : '');
@@ -208,6 +209,9 @@ async function loadMine() {
     el.querySelector('.muted').textContent = `${b.service} · ${persons(b.party)} · a nome ${b.name}`;
     el.querySelector('.small:not(.muted)').textContent = STATUS[b.status] + (b.status === 'rejected' && info?.phone ? ` · chiamaci al ${info.phone}` : '');
     if (b.canCancel) {
+      el.style.display = 'block';
+      el.lastChild.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+      el.lastChild.append(calendarButton(b, businessName));
       const c = document.createElement('button');
       c.className = 'btn ghost small';
       c.textContent = 'Disdici';
