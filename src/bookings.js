@@ -1,0 +1,246 @@
+import { db, tx, getSetting, setSetting } from './db.js';
+import { config } from './config.js';
+import { localNow } from './util.js';
+
+// Regole delle prenotazioni online: modificabili dal pannello dei proprietari, salvate in settings.
+const RULES = {
+  enabled: { key: 'booking_enabled', def: 0, min: 0, max: 1 },
+  maxPartyOnline: { key: 'booking_max_party', def: 8, min: 1, max: 50 },
+  daysAhead: { key: 'booking_days_ahead', def: 30, min: 1, max: 180 },
+  noticeMinutes: { key: 'booking_notice_minutes', def: 120, min: 0, max: 2880 },
+};
+
+export function bookingSettings() {
+  const out = {};
+  for (const [name, r] of Object.entries(RULES)) {
+    const v = getSetting(r.key);
+    out[name] = v === null ? r.def : Number(v);
+  }
+  out.enabled = !!out.enabled;
+  out.phone = getSetting('booking_phone') ?? '';
+  return out;
+}
+
+/** Salva le regole valide; restituisce un messaggio d'errore o null. */
+export function saveBookingSettings(input) {
+  for (const [name, r] of Object.entries(RULES)) {
+    if (input[name] === undefined) continue;
+    const v = Number(input[name]);
+    if (!Number.isFinite(v) || v < r.min || v > r.max) return `Valore non valido per ${name} (tra ${r.min} e ${r.max})`;
+  }
+  for (const [name, r] of Object.entries(RULES)) if (input[name] !== undefined) setSetting(r.key, Number(input[name]));
+  if (input.phone !== undefined) setSetting('booking_phone', String(input.phone).replace(/\s+/g, ' ').trim().slice(0, 40));
+  return null;
+}
+
+// Le prenotazioni in questi stati occupano posti.
+export const ACTIVE = ['pending', 'confirmed', 'arrived'];
+export const STATUSES = [...ACTIVE, 'noshow', 'cancelled', 'rejected'];
+const ACTIVE_SQL = `status IN ('pending', 'confirmed', 'arrived')`;
+
+export const validDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
+  && !Number.isNaN(Date.parse(s)) && new Date(s + 'T00:00:00Z').toISOString().startsWith(s);
+export const validTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+export const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3);
+const fromMin = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+export function addDays(date, n) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+const weekday = (date) => new Date(date + 'T00:00:00Z').getUTCDay();
+export const today = () => localNow(config.timeZone).date;
+
+export const allServices = () => db.prepare('SELECT * FROM booking_services ORDER BY first_time, id').all();
+
+/** Orari di arrivo di un servizio, dal primo all'ultimo ogni step_minutes. */
+export function serviceTimes(s) {
+  const out = [];
+  for (let m = toMin(s.first_time); m <= toMin(s.last_time); m += s.step_minutes) out.push(fromMin(m));
+  return out;
+}
+
+/** Al primo avvio: pranzo e cena di partenza, da sistemare nel pannello. Le prenotazioni online restano spente. */
+export function ensureBookingDefaults() {
+  if (getSetting('booking_seeded')) return;
+  tx(() => {
+    if (!db.prepare('SELECT 1 FROM booking_services LIMIT 1').get()) {
+      const ins = db.prepare('INSERT INTO booking_services (name, first_time, last_time, step_minutes, capacity) VALUES (?, ?, ?, ?, ?)');
+      ins.run('Pranzo', '12:00', '14:00', 30, 40);
+      ins.run('Cena', '19:30', '21:30', 30, 40);
+    }
+    setSetting('booking_seeded', new Date().toISOString());
+  });
+}
+
+/**
+ * Servizi di un giorno con capienza effettiva (orari della settimana + chiusure e giorni speciali)
+ * e coperti già occupati, in tutto e per orario di arrivo. excludeId serve quando si modifica una prenotazione.
+ */
+export function dayPlan(date, { excludeId = 0, services = allServices().filter((s) => s.active) } = {}) {
+  const closures = db.prepare('SELECT * FROM booking_closures WHERE date = ?').all(date);
+  const booked = db.prepare(`SELECT service_id, time, SUM(party) AS covers FROM bookings
+                             WHERE date = ? AND ${ACTIVE_SQL} AND id <> ? GROUP BY service_id, time`).all(date, excludeId);
+  const wd = String(weekday(date));
+  return services.map((s) => {
+    const special = closures.find((c) => c.service_id === s.id) ?? closures.find((c) => c.service_id === null);
+    const open = !!s.active && (special ? special.capacity !== null : s.weekdays.includes(wd));
+    const byTime = {};
+    let covers = 0;
+    for (const b of booked) {
+      if (b.service_id !== s.id) continue;
+      byTime[b.time] = b.covers;
+      covers += b.covers;
+    }
+    return {
+      id: s.id, name: s.name, active: !!s.active, open,
+      capacity: open ? special?.capacity ?? s.capacity : 0,
+      slotCapacity: s.slot_capacity, times: serviceTimes(s), covers, byTime, note: special?.note || null,
+    };
+  });
+}
+
+function slotFree(svc, time, party) {
+  if (!svc.open || svc.covers + party > svc.capacity) return false;
+  return !svc.slotCapacity || (svc.byTime[time] || 0) + party <= svc.slotCapacity;
+}
+
+/** Periodo prenotabile online e ora attuale nel fuso del locale. */
+function onlineWindow() {
+  const rules = bookingSettings();
+  const now = localNow(config.timeZone);
+  return { rules, today: now.date, nowMin: now.minutes, lastDay: addDays(now.date, rules.daysAhead) };
+}
+
+// Online non si prenota con meno di noticeMinutes di anticipo (anche a cavallo della mezzanotte).
+function tooSoon(w, date, time) {
+  const days = (Date.parse(date) - Date.parse(w.today)) / 86_400_000;
+  return days * 1440 + toMin(time) - w.nowMin < w.rules.noticeMinutes;
+}
+
+function publicServices(w, date, party) {
+  if (date < w.today || date > w.lastDay) return [];
+  return dayPlan(date).filter((s) => s.open).map((s) => ({
+    id: s.id, name: s.name, note: s.note,
+    free: Math.max(0, s.capacity - s.covers), capacity: s.capacity,
+    slots: s.times.map((t) => ({ time: t, free: !tooSoon(w, date, t) && slotFree(s, t, party) })),
+  }));
+}
+
+export function bookingInfo() {
+  const w = onlineWindow();
+  return {
+    enabled: w.rules.enabled, phone: w.rules.phone, maxPartyOnline: w.rules.maxPartyOnline,
+    noticeMinutes: w.rules.noticeMinutes, today: w.today, lastDay: w.lastDay,
+  };
+}
+
+/** Orari liberi di un giorno per i clienti: solo sì/no, senza dire quante persone ci sono. */
+export function publicDay(date, party) {
+  return publicServices(onlineWindow(), date, party).map(({ free, capacity, ...s }) => s);
+}
+
+/** Calendario per i clienti: per ogni giorno closed | full | few | free (out = fuori dal periodo prenotabile). */
+export function publicCalendar(from, days, party) {
+  const w = onlineWindow();
+  const out = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDays(from, i);
+    if (!w.rules.enabled || date < w.today || date > w.lastDay) { out.push({ date, status: 'out' }); continue; }
+    const svcs = publicServices(w, date, party);
+    let status = 'closed';
+    if (svcs.length) {
+      const free = svcs.filter((s) => s.slots.some((x) => x.free));
+      const left = svcs.reduce((n, s) => n + s.free, 0);
+      const cap = svcs.reduce((n, s) => n + s.capacity, 0);
+      status = !free.length ? 'full' : left < cap * 0.25 ? 'few' : 'free';
+    }
+    out.push({ date, status, services: svcs.map((s) => ({ name: s.name, free: s.slots.some((x) => x.free) })) });
+  }
+  return out;
+}
+
+/**
+ * Controlla se una prenotazione ci sta. Online le regole sono rigide; lo staff può andare oltre
+ * (servizio chiuso, posti finiti) dopo un avviso, ma non con dati non validi.
+ * Restituisce null, { error } oppure { warning }.
+ */
+export function checkBooking({ date, serviceId, time, party }, { online, excludeId = 0 }) {
+  if (!validDate(date)) return { error: 'Data non valida' };
+  if (!validTime(time)) return { error: 'Orario non valido' };
+  if (!Number.isInteger(party) || party < 1 || party > 500) return { error: 'Numero di persone non valido' };
+  const services = online ? undefined : allServices();
+  const svc = dayPlan(date, { excludeId, services }).find((s) => s.id === serviceId);
+  if (!svc) return { error: 'Servizio non trovato' };
+
+  if (online) {
+    const w = onlineWindow();
+    if (!w.rules.enabled) return { error: 'Le prenotazioni online non sono attive' };
+    if (party > w.rules.maxPartyOnline) {
+      return { error: `Per più di ${w.rules.maxPartyOnline} persone chiamaci${w.rules.phone ? ' al ' + w.rules.phone : ''}` };
+    }
+    if (date < w.today || date > w.lastDay) return { error: 'Data fuori dal periodo prenotabile' };
+    if (!svc.open || !svc.times.includes(time)) return { error: 'Orario non disponibile' };
+    if (tooSoon(w, date, time)) return { error: `Troppo tardi per prenotare online questo orario: chiamaci${w.rules.phone ? ' al ' + w.rules.phone : ''}` };
+    if (!slotFree(svc, time, party)) return { error: 'Questo orario si è appena riempito: scegline un altro' };
+    return null;
+  }
+
+  const warnings = [];
+  if (!svc.open) warnings.push({ kind: 'closed', text: `${svc.name} quel giorno è chiuso${svc.note ? ` (${svc.note})` : ''}` });
+  else if (svc.covers + party > svc.capacity) {
+    warnings.push({ kind: 'capacity', text: `${svc.name} va oltre la capienza: ${svc.covers + party} coperti su ${svc.capacity}` });
+  }
+  const atTime = svc.byTime[time] || 0;
+  if (svc.open && svc.slotCapacity && atTime + party > svc.slotCapacity) {
+    warnings.push({ kind: 'slot', text: `Alle ${time} arrivano già ${atTime} persone (massimo ${svc.slotCapacity} per orario)` });
+  }
+  return warnings.length ? { warning: warnings.map((w) => w.text).join('. '), warnings } : null;
+}
+
+/**
+ * Per una modifica dello staff: tiene solo gli avvisi che la modifica peggiora
+ * (stesso giorno e servizio con meno o uguali persone non toglie posti a nessuno).
+ */
+export function worseningWarning(chk, old, v) {
+  if (!chk?.warnings) return chk;
+  const sameService = old.date === v.date && old.service_id === v.serviceId;
+  const notBigger = v.party <= old.party;
+  const kept = chk.warnings.filter((w) => !(sameService && (w.kind === 'closed'
+    || (w.kind === 'capacity' && notBigger) || (w.kind === 'slot' && notBigger && old.time === v.time))));
+  return kept.length ? { warning: kept.map((w) => w.text).join('. '), warnings: kept } : null;
+}
+
+export function logBooking(bookingId, action, detail, byName) {
+  db.prepare('INSERT INTO booking_log (booking_id, action, detail, by_name) VALUES (?, ?, ?, ?)')
+    .run(bookingId, action, detail ?? null, byName ?? null);
+}
+
+export function bookingView(b) {
+  return {
+    id: b.id, date: b.date, serviceId: b.service_id, time: b.time, party: b.party,
+    name: b.name, phone: b.phone, email: b.email, notes: b.notes, table: b.table_name,
+    status: b.status, source: b.source, customerId: b.customer_id, createdAt: b.created_at, updatedAt: b.updated_at,
+  };
+}
+
+/** Ciò che vede il cliente della sua prenotazione. */
+export function publicBookingView(b) {
+  const now = localNow(config.timeZone);
+  const future = b.date > now.date || (b.date === now.date && toMin(b.time) > now.minutes);
+  const service = db.prepare('SELECT name FROM booking_services WHERE id = ?').get(b.service_id)?.name ?? '';
+  return {
+    token: b.token, date: b.date, time: b.time, party: b.party, name: b.name, notes: b.notes,
+    service, status: b.status, canCancel: future && ['pending', 'confirmed'].includes(b.status),
+  };
+}
+
+// Le prenotazioni restano nel libro per BOOKING_KEEP_MONTHS mesi, poi si cancellano (lo dice l'informativa).
+export const BOOKING_KEEP_MONTHS = 12;
+
+export function runBookingCleanup() {
+  const r = db.prepare(`DELETE FROM bookings WHERE date < date('now', ?)`).run(`-${BOOKING_KEEP_MONTHS} months`);
+  if (r.changes) console.log(`Privacy: cancellate ${r.changes} prenotazioni più vecchie di ${BOOKING_KEEP_MONTHS} mesi.`);
+  return r.changes;
+}

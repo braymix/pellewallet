@@ -39,6 +39,7 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
   if (b.dataset.tab === 'loyalty') loadLoyalty();
   if (b.dataset.tab === 'ledger') loadLedger();
   if (b.dataset.tab === 'staff') loadStaff();
+  if (b.dataset.tab === 'booking') loadBooking();
 }));
 
 // ---------------------------------------------------------------- panoramica
@@ -311,6 +312,174 @@ $('#new-staff').addEventListener('submit', async (e) => {
     $('#ns-name').value = $('#ns-pin').value = '';
     toast('Aggiunto');
     loadStaff();
+  } catch (err) { toast(err.message); }
+});
+
+// ---------------------------------------------------------------- prenotazioni
+
+const WEEKDAYS = [['1', 'L'], ['2', 'M'], ['3', 'M'], ['4', 'G'], ['5', 'V'], ['6', 'S'], ['0', 'D']];
+const dayName = (date) => new Date(date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+let booking = null;
+
+async function loadBooking() {
+  booking = await api('/api/admin/booking');
+  const r = booking.rules;
+  $('#br-enabled').checked = r.enabled;
+  $('#br-phone').value = r.phone;
+  $('#br-max').value = r.maxPartyOnline;
+  $('#br-days').value = r.daysAhead;
+  $('#br-notice').value = fmtNum(r.noticeMinutes / 60);
+
+  $('#services-list').replaceChildren(...booking.services.map(serviceForm));
+  $('#new-service').replaceChildren(serviceForm(null));
+
+  const names = Object.fromEntries(booking.services.map((s) => [s.id, s.name]));
+  const sel = $('#nc-service');
+  sel.replaceChildren(new Option('Tutto il giorno', ''), ...booking.services.filter((s) => s.active).map((s) => new Option(s.name, s.id)));
+  $('#nc-date').min = booking.today;
+
+  const cl = $('#closures');
+  cl.replaceChildren();
+  if (!booking.closures.length) cl.innerHTML = '<p class="muted small">Nessuna in programma.</p>';
+  for (const c of booking.closures) {
+    const el = document.createElement('div');
+    el.className = 'op';
+    el.innerHTML = '<div><strong></strong><div class="muted small"></div></div><button class="btn ghost small">Togli</button>';
+    el.querySelector('strong').textContent = `${dayName(c.date)} · ${c.serviceId ? names[c.serviceId] : 'tutto il giorno'}`;
+    el.querySelector('.muted').textContent = (c.capacity === null ? 'Chiuso' : `${c.capacity} coperti`) + (c.note ? ` · ${c.note}` : '');
+    el.querySelector('button').onclick = async () => {
+      try { await api(`/api/admin/booking/closures/${c.id}`, { method: 'DELETE' }); toast('Tolto'); loadBooking(); }
+      catch (err) { toast(err.message); }
+    };
+    cl.append(el);
+  }
+
+  const tb = $('#tables');
+  tb.replaceChildren();
+  for (const t of booking.tables) {
+    const el = document.createElement('form');
+    el.className = 'inline-form list-item';
+    el.style.gridTemplateColumns = '1fr 5.5rem';
+    if (!t.active) el.style.opacity = '.5';
+    el.innerHTML = '<input type="text" name="name" aria-label="Nome"><input type="text" name="seats" inputmode="numeric" aria-label="Posti">'
+      + '<div style="grid-column:1/-1;display:flex;gap:8px"><button class="btn small">Salva</button><button type="button" class="btn ghost small"></button></div>';
+    el.elements.name.value = t.name;
+    el.elements.seats.value = t.seats;
+    const toggle = el.querySelector('button[type=button]');
+    toggle.textContent = t.active ? 'Togli' : 'Rimetti';
+    const save = async (active) => {
+      try {
+        await api(`/api/admin/booking/tables/${t.id}`, { method: 'PUT', body: { name: el.elements.name.value, seats: Number(el.elements.seats.value), active } });
+        toast('Tavolo salvato');
+        loadBooking();
+      } catch (err) { toast(err.message); }
+    };
+    el.addEventListener('submit', (e) => { e.preventDefault(); save(!!t.active); });
+    toggle.onclick = () => save(!t.active);
+    tb.append(el);
+  }
+}
+
+/** Modulo di un servizio (s = null per crearne uno nuovo). */
+function serviceForm(s) {
+  const el = document.createElement('form');
+  el.className = 'list-item';
+  if (s && !s.active) el.style.opacity = '.5';
+  el.innerHTML = `
+    <input type="text" name="name" maxlength="30" placeholder="Es. Pranzo" aria-label="Nome del servizio">
+    <div class="slots" style="margin:8px 0 0"></div>
+    <div class="row" style="margin-top:8px">
+      <label style="margin:0">Primo arrivo<input type="time" name="firstTime"></label>
+      <label style="margin:0">Ultimo arrivo<input type="time" name="lastTime"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label style="margin:0">Ogni<select name="stepMinutes">${[15, 20, 30, 45, 60].map((m) => `<option value="${m}">${m} min</option>`).join('')}</select></label>
+      <label style="margin:0">Coperti<input type="text" name="capacity" inputmode="numeric"></label>
+      <label style="margin:0">Per orario<input type="text" name="slotCapacity" inputmode="numeric"></label>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn small"></button></div>`;
+  const f = el.elements;
+  f.name.value = s?.name ?? '';
+  f.firstTime.value = s?.firstTime ?? '19:30';
+  f.lastTime.value = s?.lastTime ?? '21:30';
+  f.stepMinutes.value = String(s?.stepMinutes ?? 30);
+  if (![...f.stepMinutes.options].some((o) => o.value === f.stepMinutes.value)) f.stepMinutes.add(new Option(`${s.stepMinutes} min`, s.stepMinutes, true, true));
+  f.capacity.value = s?.capacity ?? 40;
+  f.slotCapacity.value = s?.slotCapacity ?? 0;
+
+  let days = s?.weekdays ?? '0123456';
+  const wd = el.querySelector('.slots');
+  for (const [d, label] of WEEKDAYS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.classList.toggle('on', days.includes(d));
+    b.onclick = () => { days = days.includes(d) ? days.replace(d, '') : days + d; b.classList.toggle('on', days.includes(d)); };
+    wd.append(b);
+  }
+
+  const save = async (active) => {
+    const body = {
+      name: f.name.value, weekdays: days, firstTime: f.firstTime.value, lastTime: f.lastTime.value,
+      stepMinutes: Number(f.stepMinutes.value), capacity: Number(f.capacity.value), slotCapacity: Number(f.slotCapacity.value || 0), active,
+    };
+    try {
+      await api(s ? `/api/admin/booking/services/${s.id}` : '/api/admin/booking/services', { method: s ? 'PUT' : 'POST', body });
+      toast(s ? 'Servizio salvato' : 'Servizio aggiunto');
+      loadBooking();
+    } catch (err) { toast(err.message); }
+  };
+  const btns = el.lastElementChild;
+  btns.firstChild.textContent = s ? 'Salva' : 'Aggiungi servizio';
+  el.addEventListener('submit', (e) => { e.preventDefault(); save(s ? s.active : true); });
+  if (s) {
+    const t = document.createElement('button');
+    t.type = 'button';
+    t.className = 'btn ghost small';
+    t.textContent = s.active ? 'Disattiva' : 'Riattiva';
+    t.onclick = () => save(!s.active);
+    btns.append(t);
+  }
+  return el;
+}
+
+$('#br-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/admin/booking/rules', { method: 'PUT', body: {
+      enabled: $('#br-enabled').checked ? 1 : 0, phone: $('#br-phone').value,
+      maxPartyOnline: num($('#br-max').value), daysAhead: num($('#br-days').value),
+      noticeMinutes: Math.round(num($('#br-notice').value) * 60),
+    }});
+    toast('Salvato');
+    loadBooking();
+  } catch (err) { toast(err.message); }
+});
+
+$('#nc-kind').addEventListener('change', () => $('#nc-cap').classList.toggle('hidden', $('#nc-kind').value !== 'cap'));
+
+$('#new-closure').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const closed = $('#nc-kind').value === 'closed';
+  try {
+    const r = await api('/api/admin/booking/closures', { method: 'POST', body: {
+      date: $('#nc-date').value, serviceId: $('#nc-service').value || null, closed,
+      capacity: closed ? null : num($('#nc-cap').value), note: $('#nc-note').value,
+    }});
+    $('#nc-note').value = $('#nc-cap').value = '';
+    if (r.existing) alert(`Attenzione: quel giorno ci sono già ${r.existing} prenotazioni. Restano nel libro: avvisate i clienti e disdite dal libro.`);
+    else toast('Aggiunto');
+    loadBooking();
+  } catch (err) { toast(err.message); }
+});
+
+$('#new-table').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/admin/booking/tables', { method: 'POST', body: { name: $('#nt-name').value, seats: Number($('#nt-seats').value) } });
+    $('#nt-name').value = $('#nt-seats').value = '';
+    toast('Tavolo aggiunto');
+    loadBooking();
   } catch (err) { toast(err.message); }
 });
 

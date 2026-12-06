@@ -25,6 +25,7 @@
     <nav class="tabs">
       <button data-tab="overview" class="active">Panoramica</button>
       <button data-tab="loyalty">Punti e premi</button>
+      <button data-tab="booking">Prenotazioni</button>
       <button data-tab="ledger">Movimenti</button>
       <button data-tab="staff">Staff</button>
       <button data-tab="announce">Novità</button>
@@ -65,6 +66,64 @@
           <input id="np-title" type="text" placeholder="Es. Spritz" aria-label="Nome">
           <input id="np-points" type="text" inputmode="numeric" placeholder="punti" aria-label="Punti">
           <button class="btn small" style="grid-column:1/-1">Aggiungi premio</button>
+        </form>
+      </div>
+    </section>
+
+    <section data-panel="booking" class="hidden">
+      <form class="panel" id="br-form">
+        <h2>Prenotazioni online</h2>
+        <label class="check"><input type="checkbox" id="br-enabled">
+          <span>I clienti possono chiedere un tavolo dalla pagina <a href="/prenota" target="_blank">/prenota</a> e dalla tessera.
+            Ogni richiesta occupa i posti ma va confermata dallo staff.</span></label>
+        <label for="br-phone">Telefono del locale <span class="muted small">(lo vede chi non trova posto o è un gruppo grande)</span></label>
+        <input id="br-phone" type="text" inputmode="tel" maxlength="40" placeholder="Es. 0444 123456">
+        <label for="br-max">Massimo di persone per una prenotazione online</label>
+        <input id="br-max" type="text" inputmode="numeric">
+        <label for="br-days">Si può prenotare fino a quanti giorni avanti</label>
+        <input id="br-days" type="text" inputmode="numeric">
+        <label for="br-notice">Anticipo minimo, in ore <span class="muted small">(es. 2 = per le 20:00 si prenota entro le 18:00)</span></label>
+        <input id="br-notice" type="text" inputmode="decimal">
+        <button class="btn" style="margin-top:14px">Salva</button>
+        <a class="btn ghost" href="/libro">📅 Apri il libro delle prenotazioni</a>
+      </form>
+
+      <div class="panel">
+        <h2>Servizi e coperti</h2>
+        <p class="muted small">Per ogni servizio: giorni di apertura, primo e ultimo orario di arrivo, ogni quanti minuti, coperti in tutto e,
+          se volete, il massimo di persone che arrivano allo stesso orario (0 = nessun limite), così la cucina non si riempie tutta insieme.</p>
+        <div id="services-list"></div>
+        <h3 style="margin-top:16px">Nuovo servizio</h3>
+        <div id="new-service"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Chiusure e giorni speciali</h2>
+        <p class="muted small">Ferie, giorno di chiusura, una cena privata, o una sera con meno (o più) coperti del solito.
+          Un servizio di solito chiuso si apre dando una capienza.</p>
+        <div id="closures"></div>
+        <form id="new-closure" style="margin-top:10px">
+          <div class="row">
+            <input id="nc-date" type="date" aria-label="Giorno">
+            <select id="nc-service" aria-label="Servizio"></select>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <select id="nc-kind" aria-label="Tipo"><option value="closed">Chiuso</option><option value="cap">Capienza diversa</option></select>
+            <input id="nc-cap" type="text" inputmode="numeric" placeholder="coperti" class="hidden" aria-label="Coperti">
+          </div>
+          <input id="nc-note" type="text" maxlength="80" placeholder="Nota, es. Ferie (la vedono anche i clienti)" style="margin-top:8px" aria-label="Nota">
+          <button class="btn small" style="margin-top:10px">Aggiungi</button>
+        </form>
+      </div>
+
+      <div class="panel">
+        <h2>Tavoli</h2>
+        <p class="muted small">Facoltativi: lo staff li sceglie quando assegna un tavolo a una prenotazione.</p>
+        <div id="tables"></div>
+        <form class="inline-form" id="new-table" style="grid-template-columns:1fr 5.5rem;margin-top:10px">
+          <input id="nt-name" type="text" maxlength="30" placeholder="Es. T1, Veranda 2" aria-label="Nome del tavolo">
+          <input id="nt-seats" type="text" inputmode="numeric" placeholder="posti" aria-label="Posti">
+          <button class="btn small" style="grid-column:1/-1">Aggiungi tavolo</button>
         </form>
       </div>
     </section>

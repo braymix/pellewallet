@@ -137,6 +137,75 @@ db.exec(`CREATE TABLE IF NOT EXISTS announcement_reads (
 const announcementCols = new Set(db.prepare('PRAGMA table_info(announcements)').all().map((c) => c.name));
 if (!announcementCols.has('deleted_at')) db.exec('ALTER TABLE announcements ADD COLUMN deleted_at TEXT');
 
+// Prenotazioni dei tavoli. Date e orari sono nel fuso del locale ("YYYY-MM-DD", "HH:MM").
+db.exec(`
+-- Servizi prenotabili (pranzo, cena...), con orari di arrivo e capienza in coperti.
+CREATE TABLE IF NOT EXISTS booking_services (
+  id            INTEGER PRIMARY KEY,
+  name          TEXT NOT NULL,
+  weekdays      TEXT NOT NULL DEFAULT '0123456', -- giorni aperti, 0 = domenica
+  first_time    TEXT NOT NULL,                   -- primo orario di arrivo
+  last_time     TEXT NOT NULL,                   -- ultimo orario di arrivo
+  step_minutes  INTEGER NOT NULL DEFAULT 30,
+  capacity      INTEGER NOT NULL,                -- coperti per servizio
+  slot_capacity INTEGER NOT NULL DEFAULT 0,      -- coperti per orario di arrivo, 0 = nessun limite
+  active        INTEGER NOT NULL DEFAULT 1
+);
+
+-- Chiusure e giorni speciali: capacity NULL = chiuso, altrimenti capienza diversa dal solito.
+-- service_id NULL vale per tutti i servizi del giorno.
+CREATE TABLE IF NOT EXISTS booking_closures (
+  id         INTEGER PRIMARY KEY,
+  date       TEXT NOT NULL,
+  service_id INTEGER REFERENCES booking_services(id) ON DELETE CASCADE,
+  capacity   INTEGER,
+  note       TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS booking_closures_date ON booking_closures(date);
+
+-- Tavoli della sala, da assegnare alle prenotazioni.
+CREATE TABLE IF NOT EXISTS booking_tables (
+  id     INTEGER PRIMARY KEY,
+  name   TEXT NOT NULL,
+  seats  INTEGER NOT NULL DEFAULT 4,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS bookings (
+  id          INTEGER PRIMARY KEY,
+  token       TEXT NOT NULL UNIQUE,            -- per il link che il cliente usa per vederla o disdirla
+  date        TEXT NOT NULL,
+  service_id  INTEGER NOT NULL REFERENCES booking_services(id),
+  time        TEXT NOT NULL,
+  party       INTEGER NOT NULL,
+  name        TEXT NOT NULL,
+  phone       TEXT,
+  email       TEXT,
+  notes       TEXT,
+  table_name  TEXT,
+  status      TEXT NOT NULL,                   -- pending | confirmed | arrived | noshow | cancelled | rejected
+  source      TEXT NOT NULL,                   -- online | staff
+  customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS bookings_day ON bookings(date, service_id);
+CREATE INDEX IF NOT EXISTS bookings_status ON bookings(status, date);
+CREATE INDEX IF NOT EXISTS bookings_customer ON bookings(customer_id);
+
+-- Storico di ogni prenotazione: chi l'ha creata, modificata, confermata...
+CREATE TABLE IF NOT EXISTS booking_log (
+  id         INTEGER PRIMARY KEY,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  action     TEXT NOT NULL,
+  detail     TEXT,
+  by_name    TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS booking_log_booking ON booking_log(booking_id);
+`);
+
 export function getSetting(key) {
   return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;
 }

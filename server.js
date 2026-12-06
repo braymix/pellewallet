@@ -10,6 +10,11 @@ import { notify, inboxFor, markRead } from './src/inbox.js';
 import { startScheduler } from './src/birthday.js';
 import { loyaltySettings, saveLoyaltySettings, pointsFor, activeCatalog, migrateToPoints } from './src/points.js';
 import {
+  bookingSettings, saveBookingSettings, ensureBookingDefaults, bookingInfo, publicDay, publicCalendar, checkBooking,
+  dayPlan, allServices, logBooking, bookingView, publicBookingView, validDate, validTime, addDays, today,
+  worseningWarning, serviceTimes, ACTIVE, STATUSES,
+} from './src/bookings.js';
+import {
   generateCode, generateToken, normalizeCode, nowInTz, REWARD_LABELS, firstName, safeEqual, hashPassword, verifyPassword,
 } from './src/util.js';
 
@@ -21,6 +26,7 @@ app.use(express.json({ limit: '20kb' }));
 
 initPush();
 migrateToPoints();
+ensureBookingDefaults();
 
 // ---------------------------------------------------------------- sessioni staff/admin
 
@@ -322,6 +328,9 @@ app.get('/api/me', requireCustomer, (req, res) => {
     memberSince: c.created_at,
     rewards: activeRewards(c.id).map(formatReward),
     inbox: inboxFor(c.id),
+    bookingEnabled: bookingSettings().enabled,
+    bookings: db.prepare(`SELECT * FROM bookings WHERE customer_id = ? AND date >= ? ORDER BY date, time LIMIT 10`)
+      .all(c.id, addDays(today(), -1)).map(publicBookingView),
   });
 });
 
@@ -733,6 +742,381 @@ app.post('/api/admin/announce', requireRole('admin'), async (req, res) => {
   const delivered = await sendToSubs(subs, { title, body, url: '/card#notifiche', tag: `news-${id}` });
   db.prepare('UPDATE announcements SET delivered = ? WHERE id = ?').run(delivered, id);
   res.json({ id, recipients: subs.length, delivered });
+});
+
+// ---------------------------------------------------------------- prenotazioni: clienti
+
+const cleanPhone = (v) => cleanText(v, 30).replace(/[^\d+ ]/g, '').trim();
+const enoughDigits = (phone) => (phone.match(/\d/g) || []).length >= 6;
+
+function bookingInput(b) {
+  return {
+    date: String(b?.date ?? ''),
+    serviceId: Number(b?.serviceId),
+    time: String(b?.time ?? ''),
+    party: Number(b?.party),
+    name: cleanText(b?.name, 60),
+    phone: cleanPhone(b?.phone),
+    email: cleanText(b?.email, 120).toLowerCase() || null,
+    notes: cleanText(b?.notes, 300) || null,
+  };
+}
+
+const clampParty = (v) => Math.min(Math.max(Number.parseInt(v, 10) || 2, 1), bookingSettings().maxPartyOnline);
+
+app.get('/api/booking/info', (req, res) => res.json(bookingInfo()));
+
+app.get('/api/booking/calendar', (req, res) => {
+  const from = String(req.query.from || '');
+  if (!validDate(from)) return res.status(400).json({ error: 'Data non valida' });
+  const days = Math.min(Math.max(Number.parseInt(req.query.days, 10) || 42, 1), 42);
+  res.json(publicCalendar(from, days, clampParty(req.query.party)));
+});
+
+app.get('/api/booking/day', (req, res) => {
+  const date = String(req.query.date || '');
+  if (!validDate(date)) return res.status(400).json({ error: 'Data non valida' });
+  res.json(publicDay(date, clampParty(req.query.party)));
+});
+
+// Richiesta di prenotazione: occupa subito i posti, ma vale solo dopo la conferma dello staff.
+const bookingsByIp = makeLimiter(8, 60 * 60_000);
+const MAX_PENDING_PER_PHONE = 3;
+
+app.post('/api/booking', (req, res) => {
+  const b = req.body || {};
+  const input = bookingInput(b);
+  const cardToken = req.get('x-card-token');
+  const customer = cardToken ? db.prepare('SELECT id FROM customers WHERE token = ?').get(cardToken) : null;
+
+  if (bookingsByIp.blocked(ipKey(req))) return res.status(429).json({ error: 'Troppe richieste da questa rete, riprova più tardi' });
+  if (!input.name) return res.status(400).json({ error: 'Scrivi il tuo nome' });
+  if (!enoughDigits(input.phone)) return res.status(400).json({ error: 'Lasciaci un numero di telefono: ci serve se dobbiamo avvisarti' });
+  if (input.email && !validEmail(input.email)) return res.status(400).json({ error: 'Email non valida' });
+  if (!customer && !b.privacy) return res.status(400).json({ error: "Serve l'accettazione dell'informativa privacy" });
+  const pending = db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE phone = ? AND status = 'pending' AND date >= ?`).get(input.phone, today()).n;
+  if (pending >= MAX_PENDING_PER_PHONE) {
+    return res.status(429).json({ error: `Hai già ${pending} richieste in attesa: aspetta la nostra risposta` });
+  }
+  bookingsByIp.hit(ipKey(req));
+
+  const token = generateToken();
+  const r = tx(() => {
+    const err = checkBooking(input, { online: true });
+    if (err) return err;
+    const { lastInsertRowid: id } = db.prepare(`
+      INSERT INTO bookings (token, date, service_id, time, party, name, phone, email, notes, status, source, customer_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'online', ?)`)
+      .run(token, input.date, input.serviceId, input.time, input.party, input.name, input.phone, input.email, input.notes, customer?.id ?? null);
+    logBooking(id, 'request', null, 'Cliente');
+    return { id };
+  });
+  if (r.error) return res.status(409).json({ error: r.error });
+  const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(r.id);
+  if (customer) {
+    notify(customer.id, {
+      kind: 'booking', push: false, url: '/card#tavolo',
+      title: 'Richiesta di prenotazione inviata 📅',
+      body: `${dayLabel(booking.date)} alle ${booking.time}, ${partyLabel(booking.party)}. Ti avvisiamo appena la confermiamo.`,
+    }).catch(() => {});
+  }
+  res.status(201).json(publicBookingView(booking));
+});
+
+// Le prenotazioni del cliente: quelle dei link salvati sul telefono e quelle legate alla tessera.
+app.get('/api/booking/mine', (req, res) => {
+  const tokens = String(req.query.t || '').split(',').filter((t) => /^[\w-]{20,64}$/.test(t)).slice(0, 20);
+  const cardToken = req.get('x-card-token');
+  const customer = cardToken ? db.prepare('SELECT id FROM customers WHERE token = ?').get(cardToken) : null;
+  const rows = db.prepare(`SELECT * FROM bookings
+                           WHERE (token IN (SELECT value FROM json_each(?)) OR customer_id = ?) AND date >= ?
+                           ORDER BY date, time LIMIT 20`).all(JSON.stringify(tokens), customer?.id ?? -1, addDays(today(), -1));
+  res.json(rows.map(publicBookingView));
+});
+
+app.post('/api/booking/:token/cancel', (req, res) => {
+  const b = db.prepare('SELECT * FROM bookings WHERE token = ?').get(String(req.params.token));
+  if (!b) return res.status(404).json({ error: 'Prenotazione non trovata' });
+  if (!publicBookingView(b).canCancel) return res.status(409).json({ error: 'Questa prenotazione non si può più disdire online: chiamaci' });
+  db.prepare(`UPDATE bookings SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?`).run(b.id);
+  logBooking(b.id, 'status', 'disdetta dal cliente', 'Cliente');
+  res.json(publicBookingView(db.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id)));
+});
+
+// ---------------------------------------------------------------- prenotazioni: staff (libro)
+
+const STATUS_LABELS = {
+  pending: 'in attesa', confirmed: 'confermata', arrived: 'arrivati', noshow: 'non si sono presentati',
+  cancelled: 'disdetta', rejected: 'rifiutata',
+};
+const dayLabel = (date) => new Date(date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const partyLabel = (n) => (n === 1 ? '1 persona' : `${n} persone`);
+const bookingById = (id) => db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+
+/** Avvisa il cliente (se la prenotazione è legata a una tessera) di conferme, rifiuti e cambi. */
+function notifyBooking(b, what, reason = '') {
+  if (!b.customer_id) return;
+  const when = `${dayLabel(b.date)} alle ${b.time}`;
+  const msg = {
+    confirmed: ['Prenotazione confermata ✅', `Vi aspettiamo ${when}, ${partyLabel(b.party)}. A presto!`],
+    rejected: ['Prenotazione non disponibile', `Ci dispiace, ${when} non riusciamo ad accogliervi.${reason ? ' ' + reason : ''} Chiamaci per trovare un altro orario.`],
+    cancelled: ['Prenotazione annullata', `La prenotazione di ${when} è stata annullata.${reason ? ' ' + reason : ''}`],
+    changed: ['Prenotazione modificata 📅', `Ora è ${when}, ${partyLabel(b.party)}.`],
+  }[what];
+  if (msg) notify(b.customer_id, { kind: 'booking', url: '/card#tavolo', title: msg[0], body: msg[1] }).catch(() => {});
+}
+
+app.get('/api/staff/bookings', requireRole('staff'), (req, res) => {
+  const from = validDate(req.query.from) ? req.query.from : today();
+  const days = Math.min(Math.max(Number.parseInt(req.query.days, 10) || 1, 1), 31);
+  const to = addDays(from, days - 1);
+  const services = allServices();
+  const bookings = db.prepare('SELECT * FROM bookings WHERE date BETWEEN ? AND ? ORDER BY date, time, id').all(from, to);
+  const plans = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDays(from, i);
+    // I servizi disattivati compaiono solo se quel giorno hanno ancora prenotazioni.
+    const svcs = dayPlan(date, { services }).filter((s) => s.active || bookings.some((b) => b.date === date && b.service_id === s.id));
+    plans.push({ date, services: svcs.map(({ byTime, ...s }) => s) });
+  }
+  res.json({
+    today: today(),
+    from, to, plans,
+    bookings: bookings.map(bookingView),
+    pending: db.prepare(`SELECT * FROM bookings WHERE status = 'pending' AND date >= ? ORDER BY date, time`).all(today()).map(bookingView),
+    services: services.map((s) => ({ id: s.id, name: s.name, active: !!s.active, times: serviceTimes(s) })),
+    tables: db.prepare('SELECT id, name, seats FROM booking_tables WHERE active = 1 ORDER BY id').all(),
+  });
+});
+
+app.get('/api/staff/bookings/pending', requireRole('staff'), (req, res) => {
+  res.json({ count: db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE status = 'pending' AND date >= ?`).get(today()).n });
+});
+
+app.get('/api/staff/bookings/search', requireRole('staff'), (req, res) => {
+  const q = cleanText(req.query.q, 60);
+  if (q.length < 2) return res.json([]);
+  const like = `%${q}%`;
+  const digits = q.replace(/\D/g, '');
+  const rows = db.prepare(`SELECT * FROM bookings
+                           WHERE (name LIKE ? OR (? <> '' AND REPLACE(REPLACE(phone, ' ', ''), '+', '') LIKE ?)) AND date >= ?
+                           ORDER BY date DESC, time DESC LIMIT 50`).all(like, digits, `%${digits}%`, addDays(today(), -90));
+  res.json(rows.map(bookingView));
+});
+
+app.get('/api/staff/bookings/:id', requireRole('staff'), (req, res) => {
+  const b = bookingById(Number(req.params.id));
+  if (!b) return res.status(404).json({ error: 'Prenotazione non trovata' });
+  const log = db.prepare('SELECT action, detail, by_name, created_at FROM booking_log WHERE booking_id = ? ORDER BY id').all(b.id);
+  res.json({ ...bookingView(b), log: log.map((l) => ({ action: l.action, detail: l.detail, by: l.by_name, at: l.created_at })) });
+});
+
+/** Dati di una prenotazione scritta dallo staff: il telefono è facoltativo (chi passa al bancone). */
+function staffBookingInput(b) {
+  const v = { ...bookingInput(b), table: cleanText(b?.table, 30) || null };
+  if (!v.name) return { error: 'Scrivi il nome' };
+  if (v.phone && !enoughDigits(v.phone)) return { error: 'Numero di telefono non valido' };
+  if (v.email && !validEmail(v.email)) return { error: 'Email non valida' };
+  return v;
+}
+
+app.post('/api/staff/bookings', requireRole('staff'), (req, res) => {
+  const v = staffBookingInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const status = req.body?.status === 'pending' ? 'pending' : 'confirmed';
+  const r = tx(() => {
+    const chk = checkBooking(v, { online: false });
+    if (chk?.error) return chk;
+    if (chk?.warning && !req.body?.force) return { warning: chk.warning };
+    const { lastInsertRowid: id } = db.prepare(`
+      INSERT INTO bookings (token, date, service_id, time, party, name, phone, email, notes, table_name, status, source)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staff')`)
+      .run(generateToken(), v.date, v.serviceId, v.time, v.party, v.name, v.phone || null, v.email, v.notes, v.table, status);
+    logBooking(id, 'create', chk?.warning ? `oltre i limiti: ${chk.warning}` : null, req.staff.name);
+    return { id };
+  });
+  if (r.error) return res.status(400).json({ error: r.error });
+  if (r.warning) return res.status(409).json({ error: `${r.warning}. Inserire lo stesso?`, needsConfirm: true });
+  res.status(201).json(bookingView(bookingById(r.id)));
+});
+
+const FIELD_LABELS = { date: 'data', service_id: 'servizio', time: 'ora', party: 'persone', name: 'nome', phone: 'telefono', email: 'email', notes: 'note', table_name: 'tavolo' };
+
+app.put('/api/staff/bookings/:id', requireRole('staff'), (req, res) => {
+  const id = Number(req.params.id);
+  const v = staffBookingInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const r = tx(() => {
+    const old = bookingById(id);
+    if (!old) return { error: 'Prenotazione non trovata', status: 404 };
+    const next = {
+      date: v.date, service_id: v.serviceId, time: v.time, party: v.party, name: v.name,
+      phone: v.phone || null, email: v.email, notes: v.notes, table_name: v.table,
+    };
+    const changed = Object.keys(next).filter((k) => String(next[k] ?? '') !== String(old[k] ?? ''));
+    if (!changed.length) return { id };
+    const moves = ['date', 'service_id', 'time', 'party'].some((k) => changed.includes(k));
+    let warning = null;
+    if (moves && ACTIVE.includes(old.status)) {
+      const chk = worseningWarning(checkBooking(v, { online: false, excludeId: id }), old, v);
+      if (chk?.error) return chk;
+      if (chk?.warning && !req.body?.force) return { warning: chk.warning };
+      warning = chk?.warning;
+    }
+    db.prepare(`UPDATE bookings SET date = ?, service_id = ?, time = ?, party = ?, name = ?, phone = ?, email = ?, notes = ?,
+                table_name = ?, updated_at = datetime('now') WHERE id = ?`)
+      .run(next.date, next.service_id, next.time, next.party, next.name, next.phone, next.email, next.notes, next.table_name, id);
+    const services = Object.fromEntries(allServices().map((s) => [s.id, s.name]));
+    const show = (k, val) => (k === 'service_id' ? services[val] : val) ?? '—';
+    const detail = changed.map((k) => `${FIELD_LABELS[k]}: ${show(k, old[k])} → ${show(k, next[k])}`).join(', ');
+    logBooking(id, 'edit', warning ? `${detail} (oltre i limiti: ${warning})` : detail, req.staff.name);
+    return { id, notifyChange: moves && ['pending', 'confirmed'].includes(old.status) };
+  });
+  if (r.error) return res.status(r.status || 400).json({ error: r.error });
+  if (r.warning) return res.status(409).json({ error: `${r.warning}. Salvare lo stesso?`, needsConfirm: true });
+  const b = bookingById(id);
+  if (r.notifyChange && b.status === 'confirmed') notifyBooking(b, 'changed');
+  res.json(bookingView(b));
+});
+
+app.post('/api/staff/bookings/:id/status', requireRole('staff'), (req, res) => {
+  const id = Number(req.params.id);
+  const status = String(req.body?.status || '');
+  const reason = cleanText(req.body?.reason, 160);
+  if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Stato non valido' });
+  const r = tx(() => {
+    const old = bookingById(id);
+    if (!old) return { error: 'Prenotazione non trovata', status: 404 };
+    if (old.status === status) return { old };
+    // Una prenotazione disdetta o rifiutata che torna valida deve rientrare nei posti.
+    let warning = null;
+    if (ACTIVE.includes(status) && !ACTIVE.includes(old.status)) {
+      const chk = checkBooking({ date: old.date, serviceId: old.service_id, time: old.time, party: old.party }, { online: false, excludeId: id });
+      if (chk?.error) return chk;
+      if (chk?.warning && !req.body?.force) return { warning: chk.warning };
+      warning = chk?.warning;
+    }
+    db.prepare(`UPDATE bookings SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(status, id);
+    const detail = [`${STATUS_LABELS[old.status]} → ${STATUS_LABELS[status]}`, reason, warning && `oltre i limiti: ${warning}`].filter(Boolean).join(' · ');
+    logBooking(id, 'status', detail, req.staff.name);
+    return { old };
+  });
+  if (r.error) return res.status(r.status || 400).json({ error: r.error });
+  if (r.warning) return res.status(409).json({ error: `${r.warning}. Rimetterla lo stesso?`, needsConfirm: true });
+  const b = bookingById(id);
+  if (r.old.status !== status) {
+    if (status === 'confirmed' && r.old.status === 'pending') notifyBooking(b, 'confirmed');
+    if (status === 'rejected') notifyBooking(b, 'rejected', reason);
+    if (status === 'cancelled') notifyBooking(b, 'cancelled', reason);
+  }
+  res.json(bookingView(b));
+});
+
+// ---------------------------------------------------------------- prenotazioni: admin
+
+const WEEKDAY_SET = '0123456';
+
+function serviceInput(b) {
+  const name = cleanText(b?.name, 30);
+  const weekdays = [...new Set(String(b?.weekdays ?? '').split(''))].filter((d) => WEEKDAY_SET.includes(d)).sort().join('');
+  const firstTime = String(b?.firstTime ?? '');
+  const lastTime = String(b?.lastTime ?? '');
+  const step = Number(b?.stepMinutes);
+  const capacity = Number(b?.capacity);
+  const slotCapacity = Number(b?.slotCapacity ?? 0);
+  if (!name) return { error: 'Scrivi il nome del servizio' };
+  if (!validTime(firstTime) || !validTime(lastTime)) return { error: 'Orari non validi' };
+  if (lastTime < firstTime) return { error: "L'ultimo arrivo non può essere prima del primo" };
+  if (!Number.isInteger(step) || step < 5 || step > 240) return { error: 'Intervallo tra gli arrivi non valido (5-240 minuti)' };
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 2000) return { error: 'Coperti non validi' };
+  if (!Number.isInteger(slotCapacity) || slotCapacity < 0 || slotCapacity > 2000) return { error: 'Coperti per orario non validi' };
+  return { name, weekdays, firstTime, lastTime, step, capacity, slotCapacity };
+}
+
+const serviceAdminView = (s) => ({
+  id: s.id, name: s.name, weekdays: s.weekdays, firstTime: s.first_time, lastTime: s.last_time,
+  stepMinutes: s.step_minutes, capacity: s.capacity, slotCapacity: s.slot_capacity, active: !!s.active,
+});
+
+app.get('/api/admin/booking', requireRole('admin'), (req, res) => {
+  res.json({
+    rules: bookingSettings(),
+    today: today(),
+    services: allServices().map(serviceAdminView),
+    closures: db.prepare('SELECT id, date, service_id AS serviceId, capacity, note FROM booking_closures WHERE date >= ? ORDER BY date, id').all(today()),
+    tables: db.prepare('SELECT id, name, seats, active FROM booking_tables ORDER BY active DESC, id').all(),
+  });
+});
+
+app.put('/api/admin/booking/rules', requireRole('admin'), (req, res) => {
+  const err = saveBookingSettings(req.body || {});
+  if (err) return res.status(400).json({ error: err });
+  res.json(bookingSettings());
+});
+
+app.post('/api/admin/booking/services', requireRole('admin'), (req, res) => {
+  const v = serviceInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  db.prepare(`INSERT INTO booking_services (name, weekdays, first_time, last_time, step_minutes, capacity, slot_capacity)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`).run(v.name, v.weekdays, v.firstTime, v.lastTime, v.step, v.capacity, v.slotCapacity);
+  res.status(201).json({ ok: true });
+});
+
+app.put('/api/admin/booking/services/:id', requireRole('admin'), (req, res) => {
+  const v = serviceInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const r = db.prepare(`UPDATE booking_services SET name = ?, weekdays = ?, first_time = ?, last_time = ?, step_minutes = ?,
+                        capacity = ?, slot_capacity = ?, active = ? WHERE id = ?`)
+    .run(v.name, v.weekdays, v.firstTime, v.lastTime, v.step, v.capacity, v.slotCapacity, req.body?.active === false ? 0 : 1, Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ error: 'Servizio non trovato' });
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/booking/closures', requireRole('admin'), (req, res) => {
+  const date = String(req.body?.date ?? '');
+  const serviceId = req.body?.serviceId ? Number(req.body.serviceId) : null;
+  const capacity = req.body?.closed === false ? Number(req.body?.capacity) : null;
+  const note = cleanText(req.body?.note, 80) || null;
+  if (!validDate(date)) return res.status(400).json({ error: 'Data non valida' });
+  if (date < today()) return res.status(400).json({ error: 'La data è già passata' });
+  if (serviceId && !db.prepare('SELECT 1 FROM booking_services WHERE id = ?').get(serviceId)) return res.status(400).json({ error: 'Servizio non trovato' });
+  if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 2000)) return res.status(400).json({ error: 'Coperti non validi' });
+  db.prepare('DELETE FROM booking_closures WHERE date = ? AND service_id IS ?').run(date, serviceId);
+  db.prepare('INSERT INTO booking_closures (date, service_id, capacity, note) VALUES (?, ?, ?, ?)').run(date, serviceId, capacity, note);
+  // Chi aveva già prenotato quel giorno va avvisato: lo dice il pannello.
+  const existing = db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE date = ? AND status IN ('pending', 'confirmed')
+                               AND (? IS NULL OR service_id = ?)`).get(date, serviceId, serviceId).n;
+  res.status(201).json({ ok: true, existing });
+});
+
+app.delete('/api/admin/booking/closures/:id', requireRole('admin'), (req, res) => {
+  const r = db.prepare('DELETE FROM booking_closures WHERE id = ?').run(Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ error: 'Giorno non trovato' });
+  res.json({ ok: true });
+});
+
+function tableInput(b) {
+  const name = cleanText(b?.name, 30);
+  const seats = Number(b?.seats);
+  if (!name) return { error: 'Scrivi il nome del tavolo' };
+  if (!Number.isInteger(seats) || seats < 1 || seats > 100) return { error: 'Posti non validi' };
+  return { name, seats };
+}
+
+app.post('/api/admin/booking/tables', requireRole('admin'), (req, res) => {
+  const v = tableInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  db.prepare('INSERT INTO booking_tables (name, seats) VALUES (?, ?)').run(v.name, v.seats);
+  res.status(201).json({ ok: true });
+});
+
+app.put('/api/admin/booking/tables/:id', requireRole('admin'), (req, res) => {
+  const v = tableInput(req.body);
+  if (v.error) return res.status(400).json(v);
+  const r = db.prepare('UPDATE booking_tables SET name = ?, seats = ?, active = ? WHERE id = ?')
+    .run(v.name, v.seats, req.body?.active === false ? 0 : 1, Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ error: 'Tavolo non trovato' });
+  res.json({ ok: true });
 });
 
 // ---------------------------------------------------------------- statici

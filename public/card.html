@@ -90,6 +90,21 @@
     </main>
   </section>
 
+  <!-- 📅 Prenotazioni del tavolo -->
+  <section class="page" data-page="tavolo" aria-label="Prenota un tavolo">
+    <main>
+      <h1>Prenota</h1>
+      <section class="panel">
+        <p class="muted">Pranzo o cena: scegli giorno e orario dal calendario, ti confermiamo noi con una notifica.</p>
+        <a class="btn" href="/prenota">📅 Prenota un tavolo</a>
+      </section>
+      <section class="panel hidden" id="my-bookings-box">
+        <h2>Le tue prenotazioni</h2>
+        <div id="my-bookings"></div>
+      </section>
+    </main>
+  </section>
+
   <!-- ⚙️ Impostazioni -->
   <section class="page" data-page="impostazioni" aria-label="Impostazioni">
     <main>
@@ -139,6 +154,7 @@
   <button data-go="notifiche"><b>🔔</b><span>Notifiche</span><i class="badge-dot hidden" id="unread"></i></button>
   <button data-go="tessera"><b>☕</b><span>Tessera</span></button>
   <button data-go="premi"><b>🎁</b><span>Premi</span></button>
+  <button data-go="tavolo"><b>📅</b><span>Prenota</span></button>
   <button data-go="impostazioni"><b>⚙️</b><span>Impostazioni</span></button>
 </nav>
 <script type="module" src="/card.js"></script>

@@ -24,6 +24,14 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
 - **Novità**: dal pannello `/admin` i proprietari mandano una notifica (es. “Venerdì serata
   gnocco fritto”) solo a chi l'ha accettata. Sono vietati due invii in meno di 3 giorni, salvo conferma.
   Le novità restano visibili 30 giorni nella tessera anche per chi non ha le notifiche.
+- **Prenotazioni dei tavoli**: i clienti vedono un calendario con i posti liberi (`/prenota`, anche dalla tessera)
+  e chiedono un tavolo per pranzo o cena. La richiesta occupa subito i posti ma vale solo quando lo staff la conferma;
+  chi ha la tessera riceve conferma o rifiuto come notifica. Dal **libro** (`/libro`) lo staff vede il giorno servizio per servizio,
+  conferma, inserisce le prenotazioni prese al telefono, sposta, assegna i tavoli, segna arrivi e no-show; può andare oltre
+  la capienza o in un giorno chiuso dopo un avviso. Ogni modifica è firmata con il PIN. Il libro si apre anche senza rete
+  (con gli ultimi giorni scaricati) e si stampa. Dal pannello i proprietari decidono servizi, orari di arrivo, coperti (in tutto
+  e per orario), chiusure e giorni speciali, tavoli e regole online (attivazione, massimo di persone, giorni avanti, anticipo minimo).
+  Le prenotazioni si cancellano dopo 12 mesi.
 - **Rispetto per i clienti**: il compleanno senza anno, le novità facoltative e disattivabili, e un pulsante
   per cancellare la tessera e tutti i dati.
 
@@ -32,9 +40,11 @@ si apre dal telefono e si aggiunge alla schermata Home come un'app.
 | Indirizzo   | Per chi        | A cosa serve                                                        |
 |-------------|----------------|---------------------------------------------------------------------|
 | `/`         | clienti        | iscrizione                                                          |
-| `/card`     | clienti        | 4 schermate da scorrere: 🔔 notifiche e omaggi · ☕ carta e QR · 🎁 premi e movimenti · ⚙️ impostazioni |
+| `/card`     | clienti        | 5 schermate da scorrere: 🔔 notifiche e omaggi · ☕ carta e QR · 🎁 premi e movimenti · 📅 prenotazioni · ⚙️ impostazioni |
 | `/staff`    | bancone (PIN)  | scanner QR, importo pagato, riscatto premi e omaggi, annulla        |
-| `/admin`    | proprietari    | statistiche, regole e premi, movimenti, staff, novità, clienti      |
+| `/admin`    | proprietari    | statistiche, regole e premi, prenotazioni, movimenti, staff, novità, clienti |
+| `/prenota`  | clienti        | calendario dei posti liberi, richiesta e disdetta di una prenotazione |
+| `/libro`    | staff (PIN)    | libro delle prenotazioni: giorno per giorno, conferme, inserimento e modifiche |
 | `/poster`   | proprietari    | poster A5 da stampare con il QR di iscrizione                       |
 | `/recover`  | clienti        | recupero della tessera con email e password                         |
 | `/privacy`  | tutti          | informativa (**bozza da completare**)                               |

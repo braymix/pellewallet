@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5a3320">
+  <title>Prenota un tavolo — {biz}</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz></span></div>
+  <p class="small hidden" id="back"><a href="/card">← Torna alla tessera</a></p>
+
+  <h1>Prenota un tavolo 🍽</h1>
+
+  <section class="panel hidden" id="mine-box">
+    <h2>Le tue prenotazioni</h2>
+    <div id="mine"></div>
+  </section>
+
+  <section class="panel hidden" id="closed">
+    <p style="margin:0">Le prenotazioni online per ora non sono attive.<span id="closed-phone"></span></p>
+  </section>
+
+  <div id="flow" class="hidden">
+    <p class="muted">Scegli giorno e orario: ti confermiamo noi il prima possibile.</p>
+
+    <section class="panel">
+      <label style="margin-top:0">Quante persone?</label>
+      <div class="stepper">
+        <button type="button" class="iconbtn" data-step="-1" aria-label="Una persona in meno">−</button>
+        <input id="party" type="text" inputmode="numeric" value="2" aria-label="Persone">
+        <button type="button" class="iconbtn" data-step="1" aria-label="Una persona in più">+</button>
+      </div>
+      <p class="muted small" id="party-hint" style="margin:8px 0 0"></p>
+    </section>
+
+    <section class="panel">
+      <div class="cal-head">
+        <button class="iconbtn" id="m-prev" aria-label="Mese prima">‹</button>
+        <h2 id="m-label"></h2>
+        <button class="iconbtn" id="m-next" aria-label="Mese dopo">›</button>
+      </div>
+      <div class="cal" id="cal"></div>
+      <div class="legend"><span><i style="background:var(--ok)"></i>posti liberi</span><span><i style="background:var(--crema)"></i>pochi posti</span><span>barrato: pieno o chiuso</span></div>
+    </section>
+
+    <section class="panel hidden" id="day-box">
+      <h2 id="day-label"></h2>
+      <div id="day"></div>
+    </section>
+
+    <form class="panel hidden" id="form" novalidate>
+      <h2>I tuoi dati</h2>
+      <p class="notice" id="summary"></p>
+      <label for="name">Nome</label>
+      <input id="name" type="text" autocomplete="name" maxlength="60" required>
+      <label for="phone">Telefono</label>
+      <input id="phone" type="tel" autocomplete="tel" maxlength="30" required placeholder="ti chiamiamo solo se serve">
+      <label for="email">Email <span class="muted small">(facoltativa)</span></label>
+      <input id="email" type="email" autocomplete="email" maxlength="120">
+      <label for="notes">Note <span class="muted small">(facoltative)</span></label>
+      <textarea id="notes" maxlength="300" placeholder="Allergie, seggiolone, un compleanno da festeggiare…" style="min-height:70px"></textarea>
+      <label class="check" id="privacy-row"><input id="privacy" type="checkbox">
+        <span>Ho letto l'<a href="/privacy" target="_blank">informativa privacy</a>.</span></label>
+      <button class="btn">Invia la richiesta</button>
+      <div class="error" id="err" role="alert"></div>
+    </form>
+  </div>
+</main>
+<script type="module" src="/prenota.js"></script>
+</body>
+</html>

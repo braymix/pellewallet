@@ -24,6 +24,16 @@ export function nowInTz(timeZone) {
   return { year: +parts.year, month: +parts.month, day: +parts.day, hour: +parts.hour };
 }
 
+/** Data ("YYYY-MM-DD") e minuti dalla mezzanotte, nel fuso del locale. */
+export function localNow(timeZone) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date()).map((x) => [x.type, x.value]),
+  );
+  return { date: `${p.year}-${p.month}-${p.day}`, minutes: +p.hour * 60 + +p.minute };
+}
+
 export const REWARD_LABELS = {
   welcome: 'Caffè di benvenuto',
   stamps: 'Caffè omaggio — tessera completa',

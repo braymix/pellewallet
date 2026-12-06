@@ -31,5 +31,25 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
-// Rete normale: niente cache, così la tessera è sempre aggiornata.
-self.addEventListener('fetch', () => {});
+// Il libro delle prenotazioni deve aprirsi anche senza rete: per le sue pagine prima la rete,
+// poi l'ultima copia salvata (i dati li tiene la pagina). Tutto il resto passa dalla rete, senza cache,
+// così la tessera è sempre aggiornata.
+const OFFLINE_CACHE = 'libro-v1';
+const OFFLINE_PATHS = new Set(['/libro', '/libro.js', '/common.js', '/style.css', '/icons/icon.svg']);
+
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || !OFFLINE_PATHS.has(url.pathname)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(OFFLINE_CACHE);
+    try {
+      const res = await fetch(event.request);
+      if (res.ok) await cache.put(url.pathname, res.clone());
+      return res;
+    } catch (err) {
+      const hit = await cache.match(url.pathname);
+      if (hit) return hit;
+      throw err;
+    }
+  })());
+});

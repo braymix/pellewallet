@@ -38,7 +38,7 @@ a { color: var(--coffee); }
 .panel { background: var(--paper); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); margin-bottom: 16px; }
 
 label { display: block; font-weight: 600; margin: 14px 0 6px; }
-input[type=text], input[type=email], input[type=password], input[type=search], select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=search], input[type=tel], input[type=date], input[type=time], select, textarea {
   width: 100%; font: inherit; padding: 12px 14px; border-radius: 12px;
   border: 1.5px solid #e2d3c3; background: #fff; color: var(--espresso);
 }
@@ -212,3 +212,87 @@ body.pager-body { padding: 0; height: 100dvh; overflow: hidden; }
 .page[data-page="tessera"] .panel { padding: 14px; margin-bottom: 8px; }
 .page[data-page="tessera"] .qr img { width: clamp(130px, calc(100dvh - 418px), 230px); height: auto; aspect-ratio: 1; padding: 8px; }
 .page[data-page="tessera"] .code { font-size: 1.05rem; margin-top: 4px; }
+
+/* --- prenotazioni: libro dello staff --- */
+main.wide { max-width: 760px; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.brand .btn.small { flex: none; }
+.daybar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.daybar .day {
+  flex: 1; position: relative; margin: 0; text-align: center; cursor: pointer;
+  font-family: Georgia, serif; font-size: 1.2rem; color: var(--coffee);
+}
+.daybar .day input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.iconbtn {
+  width: 44px; height: 44px; flex: none; border-radius: 12px; border: 1.5px solid #e2d3c3; background: var(--paper);
+  font: inherit; font-size: 1.4rem; font-weight: 700; color: var(--coffee); cursor: pointer;
+}
+.offline { background: #eee6dd; border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-weight: 600; font-size: .9rem; }
+.svc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.svc-head h2 { margin: 0; }
+.cover-bar { display: flex; background: #efe3d6; margin: 8px 0 4px; }
+.cover-bar i { border-radius: 0; }
+.cover-bar i.wait { background: repeating-linear-gradient(45deg, #f3c27e 0 6px, #f8dcb0 6px 12px); }
+.cover-bar.over i { background: var(--danger); }
+.bk { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid #eee2d5; }
+.bk:last-child { border-bottom: 0; }
+.bk .time { font-weight: 800; font-size: 1.1rem; min-width: 3.1rem; font-variant-numeric: tabular-nums; }
+.bk .main { flex: 1; min-width: 0; cursor: pointer; }
+.bk .name { font-weight: 700; overflow-wrap: anywhere; }
+.bk .meta { font-size: .85rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; }
+.bk .meta a { color: var(--coffee); font-weight: 600; text-decoration: none; }
+.bk .notes { font-size: .88rem; margin-top: 6px; background: #fff3df; border-radius: 8px; padding: 4px 8px; overflow-wrap: anywhere; }
+.bk .acts { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.bk .acts .btn + .btn { margin-top: 0; }
+.bk.off { opacity: .55; }
+.bk.off .name { text-decoration: line-through; }
+.st { display: inline-block; font-size: .72rem; font-weight: 800; padding: 2px 8px; border-radius: 99px; vertical-align: 2px; }
+.st-pending { background: #fff0d9; color: #9a5b00; }
+.st-confirmed { background: #e3f3e8; color: var(--ok); }
+.st-arrived { background: #e2ecf8; color: #2c5a8f; }
+.st-noshow { background: #f8e1dd; color: var(--danger); }
+.st-off { background: #eee; color: #777; }
+.fab { position: fixed; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); width: auto; z-index: 6; border-radius: 99px; box-shadow: var(--shadow); }
+dialog.sheet {
+  border: 0; border-radius: var(--radius); padding: 18px; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
+  background: var(--paper); color: var(--espresso); box-shadow: var(--shadow);
+}
+dialog.sheet::backdrop { background: rgba(42, 22, 12, .45); }
+.slots { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.slots button {
+  font: inherit; font-weight: 700; padding: 8px 11px; border-radius: 10px; border: 1.5px solid #e2d3c3;
+  background: #fff; color: var(--coffee); cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.slots button.on { background: var(--coffee); color: #fff; border-color: var(--coffee); }
+.slots button:disabled { opacity: .35; text-decoration: line-through; cursor: default; }
+.stepper { display: flex; align-items: center; gap: 8px; }
+.stepper input { width: 5rem; flex: none; text-align: center; font-size: 1.3rem; font-weight: 800; }
+.print-only { display: none; }
+@media print {
+  .no-print, .fab, .toast, .offline, #pending-box { display: none !important; }
+  .print-only { display: block; }
+  body { background: #fff; }
+  main.wide { max-width: none; padding: 0; }
+  .panel { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
+  .bk.off { display: none; }
+  details { display: none; }
+}
+
+/* --- prenotazioni: calendario dei clienti --- */
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.cal-head h2 { margin: 0; text-transform: capitalize; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; text-align: center; }
+.cal .dow { font-size: .72rem; font-weight: 700; color: var(--muted); padding-bottom: 2px; }
+.cal button {
+  aspect-ratio: 1; position: relative; border: 0; border-radius: 12px; background: #fff; color: var(--espresso);
+  font: inherit; font-weight: 700; cursor: pointer; padding: 0;
+}
+.cal button::after { content: ""; position: absolute; left: 50%; bottom: 14%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; }
+.cal button.free::after { background: var(--ok); }
+.cal button.few::after { background: var(--crema); }
+.cal button:disabled { background: transparent; color: #c9b8a8; cursor: default; }
+.cal button.full:disabled, .cal button.closed:disabled { text-decoration: line-through; }
+.cal button.sel { background: var(--coffee); color: #fff; }
+.cal button.sel::after { background: #fff; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .8rem; color: var(--muted); margin-top: 10px; }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+input[type=date], input[type=time] { min-height: 48px; -webkit-appearance: none; appearance: none; }

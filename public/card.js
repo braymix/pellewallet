@@ -81,6 +81,7 @@ function render(data) {
     : `🎁 Hai ${data.rewards.length} omaggi da usare`;
 
   renderInbox(data.inbox);
+  renderBookings(data.bookings);
 
   $('#code').textContent = data.code.replace(/(.{4})/, '$1 ');
   $('#save-form').classList.toggle('hidden', data.hasPassword);
@@ -97,10 +98,33 @@ function render(data) {
     else if (data.rewards.length < prev.rewards.length) toast('Buon caffè! ☕');
     else if (data.points > prev.points) toast(`+${data.points - prev.points} punti ✨`);
     else if (data.points < prev.points) toast('Premio riscattato: buon appetito! 🎁');
+    const confirmed = data.bookings.find((b) => b.status === 'confirmed' && prev.bookings?.some((p) => p.token === b.token && p.status === 'pending'));
+    if (confirmed) toast(`Prenotazione confermata per le ${confirmed.time} ✅`);
   }
 }
 
-const INBOX_EMOJI = { welcome: '👋', birthday: '🎂', unlocked: '✨', expiry: '⏳', expired: '⌛', gift: '🎁', news: '📣' };
+const INBOX_EMOJI = { welcome: '👋', birthday: '🎂', unlocked: '✨', expiry: '⏳', expired: '⌛', gift: '🎁', news: '📣', booking: '📅' };
+
+const BOOKING_STATUS = {
+  pending: '⏳ In attesa di conferma', confirmed: '✅ Confermata', arrived: '🙂 Grazie della visita',
+  noshow: 'Non vi abbiamo visto', cancelled: 'Disdetta', rejected: '❌ Non disponibile',
+};
+
+function renderBookings(list) {
+  $('#my-bookings-box').classList.toggle('hidden', !list.length);
+  const box = $('#my-bookings');
+  box.replaceChildren();
+  for (const b of list) {
+    const el = document.createElement('div');
+    el.className = 'op' + (['cancelled', 'rejected'].includes(b.status) ? ' voided' : '');
+    el.innerHTML = '<div><strong></strong><div class="muted small"></div><div class="small"></div></div>';
+    const day = new Date(b.date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+    el.querySelector('strong').textContent = `${day.charAt(0).toUpperCase() + day.slice(1)} alle ${b.time}`;
+    el.querySelector('.muted').textContent = `${b.service} · ${b.party === 1 ? '1 persona' : `${b.party} persone`}`;
+    el.querySelector('.small:not(.muted)').textContent = BOOKING_STATUS[b.status] || b.status;
+    box.append(el);
+  }
+}
 
 function renderInbox(items) {
   me.inbox = items;

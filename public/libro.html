@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2a160c">
+  <meta name="robots" content="noindex">
+  <title>Prenotazioni — {biz}</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="wide">
+  <div class="brand">
+    <img src="/icons/icon.svg" alt="">
+    <span style="flex:1"><span data-biz></span> · <span id="who">Prenotazioni</span></span>
+    <a class="btn ghost small no-print" href="/staff">☕ Bancone</a>
+  </div>
+
+  <form id="login" class="panel hidden">
+    <h2>Accesso staff</h2>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
+    <button class="btn" style="margin-top:14px">Entra</button>
+    <div class="error" id="login-err"></div>
+  </form>
+
+  <div id="app" class="hidden">
+    <div class="daybar no-print">
+      <button class="iconbtn" id="prev" aria-label="Giorno prima">‹</button>
+      <label class="day"><span id="day-label"></span><input type="date" id="day-pick" aria-label="Scegli il giorno"></label>
+      <button class="iconbtn" id="next" aria-label="Giorno dopo">›</button>
+    </div>
+    <h1 class="print-only" id="print-title"></h1>
+    <div class="row no-print" style="margin-bottom:14px">
+      <button class="btn ghost small" id="today">Oggi</button>
+      <input type="search" id="q" placeholder="Cerca nome o telefono">
+      <button class="btn ghost small" id="print" style="flex:none">🖨</button>
+    </div>
+
+    <div class="offline hidden" id="offline"></div>
+
+    <div class="panel hidden no-print" id="pending-box">
+      <h2>🔔 Richieste da confermare</h2>
+      <div id="pending"></div>
+    </div>
+
+    <div class="panel hidden" id="search-box">
+      <h2>Risultati</h2>
+      <div id="search"></div>
+    </div>
+
+    <div id="services"></div>
+  </div>
+</main>
+
+<button class="btn fab hidden no-print" id="add">＋ Prenotazione</button>
+
+<dialog class="sheet" id="sheet">
+  <form id="bk-form" novalidate>
+    <h2 id="bk-title">Nuova prenotazione</h2>
+    <div class="row">
+      <div><label for="bk-date" style="margin-top:4px">Giorno</label><input type="date" id="bk-date" required></div>
+      <div><label for="bk-service" style="margin-top:4px">Servizio</label><select id="bk-service"></select></div>
+    </div>
+    <label for="bk-time">Ora</label>
+    <div class="slots" id="bk-slots"></div>
+    <input type="time" id="bk-time" required>
+    <label for="bk-party">Persone</label>
+    <div class="stepper">
+      <button type="button" class="iconbtn" data-step="-1" aria-label="Una persona in meno">−</button>
+      <input id="bk-party" type="text" inputmode="numeric" value="2">
+      <button type="button" class="iconbtn" data-step="1" aria-label="Una persona in più">+</button>
+    </div>
+    <label for="bk-name">Nome</label>
+    <input id="bk-name" type="text" maxlength="60" autocomplete="off">
+    <label for="bk-phone">Telefono <span class="muted small">(facoltativo)</span></label>
+    <input id="bk-phone" type="tel" maxlength="30" autocomplete="off">
+    <label for="bk-table">Tavolo <span class="muted small">(facoltativo)</span></label>
+    <input id="bk-table" type="text" maxlength="30" list="tables-list" autocomplete="off">
+    <datalist id="tables-list"></datalist>
+    <label for="bk-notes">Note</label>
+    <textarea id="bk-notes" maxlength="300" placeholder="Allergie, seggiolone, compleanno, tavolo fuori…" style="min-height:64px"></textarea>
+
+    <div id="bk-status-box" class="hidden">
+      <label>Stato: <span id="bk-status"></span></label>
+      <div class="slots" id="bk-status-acts"></div>
+    </div>
+    <div class="error" id="bk-err"></div>
+    <button class="btn" style="margin-top:14px">Salva</button>
+    <button type="button" class="btn ghost" id="bk-close">Chiudi</button>
+    <div id="bk-log" class="muted small" style="margin-top:14px"></div>
+  </form>
+</dialog>
+
+<script type="module" src="/libro.js"></script>
+</body>
+</html>

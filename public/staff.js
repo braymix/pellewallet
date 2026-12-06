@@ -12,8 +12,21 @@ async function init() {
   if (!role) { show('login'); return $('#pin').focus(); }
   $('#who').textContent = staffName || 'Bancone';
   $('#logout').classList.remove('hidden');
+  $('#to-libro').classList.remove('hidden');
+  checkPending();
   startScan();
 }
+
+// Richieste di prenotazione da confermare: il numero compare sul pulsante del libro.
+async function checkPending() {
+  try {
+    const { count } = await api('/api/staff/bookings/pending');
+    $('#to-libro').textContent = count ? `📅 Prenotazioni · ${count} da confermare` : '📅 Prenotazioni';
+    $('#to-libro').classList.toggle('secondary', !!count);
+    $('#to-libro').classList.toggle('ghost', !count);
+  } catch { /* riproviamo al prossimo giro */ }
+}
+setInterval(() => document.visibilityState === 'visible' && !$('#to-libro').classList.contains('hidden') && checkPending(), 60_000);
 
 $('#login').addEventListener('submit', async (e) => {
   e.preventDefault();
