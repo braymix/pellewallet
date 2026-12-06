@@ -2,6 +2,7 @@ import { db, tx, getSetting, setSetting } from './db.js';
 import { config } from './config.js';
 import { firstName } from './util.js';
 import { notify } from './inbox.js';
+import { M, P } from './i18n.js';
 
 // Regole dei punti: modificabili dal pannello dei proprietari, salvate in settings.
 const RULES = {
@@ -25,7 +26,7 @@ export function saveLoyaltySettings(input) {
   for (const [name, r] of Object.entries(RULES)) {
     if (input[name] === undefined) continue;
     const v = Number(input[name]);
-    if (!Number.isFinite(v) || v < r.min || v > r.max) return `Valore non valido per ${name} (tra ${r.min} e ${r.max})`;
+    if (!Number.isFinite(v) || v < r.min || v > r.max) return M('Valore non valido per {name} (tra {min} e {max})', { name, min: r.min, max: r.max });
   }
   const merged = { ...loyaltySettings(), ...input };
   if (Number(merged.confirmAboveEur) > Number(merged.maxPurchaseEur)) return 'La soglia di conferma non può superare il massimo';
@@ -63,7 +64,7 @@ export function migrateToPoints() {
     for (const p of people) {
       const pts = p.stamps * perStamp;
       db.prepare(`INSERT INTO ledger (customer_id, kind, points, label) VALUES (?, 'convert', ?, ?)`)
-        .run(p.id, pts, `${p.stamps} timbri convertiti`);
+        .run(p.id, pts, M('{stamps} convertiti', { stamps: P(p.stamps, '1 timbro', '{n} timbri') }));
       db.prepare('UPDATE customers SET points = points + ?, stamps = 0 WHERE id = ?').run(pts, p.id);
     }
     db.exec(`UPDATE customers SET last_activity_at = COALESCE(last_activity_at, last_stamp_at, created_at)`);
@@ -102,8 +103,8 @@ export async function runPointsExpiry() {
     db.prepare(`UPDATE customers SET points_warned_at = datetime('now') WHERE id = ?`).run(c.id);
     await notify(c.id, {
       kind: 'expiry',
-      title: `${firstName(c.name)}, i tuoi ${c.points} punti stanno per scadere`,
-      body: 'Passa a trovarci entro due settimane: basta una consumazione e restano tuoi. ☕',
+      title: M('{name}, i tuoi {points} stanno per scadere', { name: firstName(c.name), points: P(c.points, '1 punto', '{n} punti') }),
+      body: M('Passa a trovarci entro due settimane: basta una consumazione e restano tuoi. ☕'),
     });
   }
 
@@ -111,14 +112,14 @@ export async function runPointsExpiry() {
   for (const c of expired) {
     tx(() => {
       db.prepare(`INSERT INTO ledger (customer_id, kind, points, label) VALUES (?, 'expire', ?, ?)`)
-        .run(c.id, -c.points, `Scaduti dopo ${months} mesi senza visite`);
+        .run(c.id, -c.points, M('Scaduti dopo {months} senza visite', { months: P(months, '1 mese', '{n} mesi') }));
       db.prepare('UPDATE customers SET points = 0 WHERE id = ?').run(c.id);
     });
     // Solo nella tessera, senza notifica push: niente messaggi tristi sul telefono.
     await notify(c.id, {
       kind: 'expired', push: false,
-      title: `${c.points} punti scaduti`,
-      body: `Erano passati ${months} mesi dall'ultima visita. Ti aspettiamo per ricominciare! ☕`,
+      title: M('{points} scaduti', { points: P(c.points, '1 punto', '{n} punti') }),
+      body: M("Erano passati {months} dall'ultima visita. Ti aspettiamo per ricominciare! ☕", { months: P(months, '1 mese', '{n} mesi') }),
     });
   }
   if (toWarn.length || expired.length) console.log(`Punti: ${toWarn.length} avvisi, ${expired.length} tessere scadute.`);

@@ -31,7 +31,7 @@
   </style>
 </head>
 <body>
-  <button class="btn small print" onclick="print()">🖨 Stampa</button>
+  <div class="print" style="display:flex;gap:8px;align-items:center"><span data-lang></span><button class="btn small" onclick="print()">🖨 Stampa</button></div>
   <div class="sheet">
     <div class="biz" data-biz></div>
     <h1>Il primo caffè<br>te lo offriamo noi ☕</h1>
@@ -47,19 +47,18 @@
     <div class="fine">Niente app da scaricare · niente spam · <span id="rate">1 punto per ogni euro</span></div>
   </div>
   <script type="module">
-    import { loadConfig } from '/common.js';
+    import { loadConfig, t, tn } from '/common.js';
     // Premi e regole veri, presi dal catalogo: il poster resta giusto anche se cambiano.
     loadConfig().then((c) => {
       const box = document.getElementById('prizes');
       for (const p of c.catalog.slice(0, 5)) {
         const el = document.createElement('span');
         el.innerHTML = '<span></span> <small></small>';
-        el.firstChild.textContent = `${p.emoji} ${p.title}`;
-        el.lastChild.textContent = `${p.points} punti`;
+        el.firstChild.textContent = `${p.emoji} ${t(p.title)}`;
+        el.lastChild.textContent = tn(p.points, '1 punto', '{n} punti');
         box.append(el);
       }
-      const per = c.pointsPerEuro;
-      document.getElementById('rate').textContent = `${per === 1 ? '1 punto' : String(per).replace('.', ',') + ' punti'} per ogni euro`;
+      document.getElementById('rate').textContent = tn(c.pointsPerEuro, '1 punto per ogni euro', '{n} punti per ogni euro');
     });
   </script>
 </body>

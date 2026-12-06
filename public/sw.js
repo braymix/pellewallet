@@ -1,6 +1,9 @@
 // Service worker: riceve le notifiche push e apre la tessera quando le tocchi.
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith('libro-') && k !== OFFLINE_CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
 
 self.addEventListener('push', (event) => {
   let data = {};
@@ -36,12 +39,13 @@ self.addEventListener('notificationclick', (event) => {
 // Il libro delle prenotazioni deve aprirsi anche senza rete: per le sue pagine prima la rete,
 // poi l'ultima copia salvata (i dati li tiene la pagina). Tutto il resto passa dalla rete, senza cache,
 // così la tessera è sempre aggiornata.
-const OFFLINE_CACHE = 'libro-v2';
-const OFFLINE_PATHS = new Set(['/libro', '/libro.js', '/common.js', '/style.css', '/icons/icon.svg']);
+const OFFLINE_CACHE = 'libro-v3';
+const OFFLINE_PATHS = new Set(['/libro', '/libro.js', '/common.js', '/i18n.js', '/i18n-core.js', '/style.css', '/icons/icon.svg']);
+const offline = (path) => OFFLINE_PATHS.has(path) || /^\/i18n\/[a-z]{2}\.json$/.test(path);
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || !OFFLINE_PATHS.has(url.pathname)) return;
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || !offline(url.pathname)) return;
   event.respondWith((async () => {
     const cache = await caches.open(OFFLINE_CACHE);
     try {

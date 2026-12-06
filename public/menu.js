@@ -1,13 +1,11 @@
-import { $, api, loadConfig, registerSW } from '/common.js';
+import { $, api, loadConfig, registerSW, t, locale, dayLabel, capitalize as cap } from '/common.js';
 
 registerSW();
 loadConfig();
 if (localStorage.getItem('pw_token')) $('#back').classList.remove('hidden');
 
-const euro = (cents) => (cents / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
-const dayName = (date, opts = { weekday: 'long', day: 'numeric', month: 'long' }) =>
-  new Date(date + 'T12:00:00Z').toLocaleDateString('it-IT', { ...opts, timeZone: 'UTC' });
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const euro = (cents) => (cents / 100).toLocaleString(locale, { style: 'currency', currency: 'EUR' });
+const dayName = dayLabel;
 function addDays(date, n) {
   const d = new Date(date + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
@@ -24,7 +22,7 @@ async function load() {
   day = r.date;
   todayDate = r.today;
   history.replaceState(null, '', day === r.today ? '/menu' : `/menu?d=${day}`);
-  const rel = day === r.today ? 'Oggi · ' : day === addDays(r.today, 1) ? 'Domani · ' : '';
+  const rel = day === r.today ? t('Oggi') + ' · ' : day === addDays(r.today, 1) ? t('Domani') + ' · ' : '';
   $('#day-label').textContent = cap(rel + dayName(day));
   $('#day-pick').value = day;
   $('#day-pick').min = r.today;
@@ -42,8 +40,8 @@ function renderSpecials(list) {
     const thumb = el('span', 'thumb', sd.photo ? '' : '⭐');
     if (sd.photo) thumb.append(Object.assign(el('img'), { src: sd.photo, alt: '', loading: 'lazy' }));
     const txt = el('span', 'txt');
-    txt.append(el('strong', '', sd.title), el('span', 'when', `${cap(dayName(sd.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${sd.service ? ' · ' + sd.service : ''}`));
-    row.append(thumb, txt, el('span', 'go', 'Menù ›'));
+    txt.append(el('strong', '', sd.title), el('span', 'when', `${cap(dayName(sd.date, 'short'))}${sd.service ? ' · ' + t(sd.service) : ''}`));
+    row.append(thumb, txt, el('span', 'go', t('Menù ›')));
     row.onclick = (e) => { e.preventDefault(); day = sd.date; if (sd.serviceId) picked = String(sd.serviceId); load().then(() => $('.daybar').scrollIntoView({ behavior: 'smooth' })); };
     return row;
   }));
@@ -59,7 +57,7 @@ function renderDay(services) {
   const entries = services.filter((s) => s.menus.length || s.special).flatMap((s) =>
     (s.menus.length ? s.menus : [null]).map((m) => ({ s, m, key: m ? `${s.service.id}-${m.id}` : `${s.service.id}` })));
   if (!entries.length) {
-    box.append(el('p', 'muted center', 'Il menù di questo giorno non è ancora pubblicato. Chiedi pure a noi!'));
+    box.append(el('p', 'muted center', t('Il menù di questo giorno non è ancora pubblicato. Chiedi pure a noi!')));
     return;
   }
   const many = (s) => entries.filter((e) => e.s === s).length > 1;
@@ -70,7 +68,7 @@ function renderDay(services) {
   if (entries.length > 1) {
     const tabs = el('div', 'tabs menu-tabs');
     for (const e of entries) {
-      const b = el('button', e === cur ? 'active' : '', many(e.s) ? `${e.s.service.name} · ${e.m.title}` : e.s.service.name);
+      const b = el('button', e === cur ? 'active' : '', many(e.s) ? `${t(e.s.service.name)} · ${e.m.title}` : t(e.s.service.name));
       b.type = 'button';
       if (e.s.special) b.prepend('⭐ ');
       b.onclick = () => { picked = e.key; renderDay(services); };
@@ -81,7 +79,7 @@ function renderDay(services) {
 
   const { s, m } = cur;
   const sec = el('section', 'panel');
-  sec.append(el('h2', '', s.service.name));
+  sec.append(el('h2', '', t(s.service.name)));
   if (s.special) {
     const sp = el('div', 'notice');
     sp.style.marginBottom = '12px';
@@ -90,7 +88,7 @@ function renderDay(services) {
     sec.append(sp);
   }
   if (m) sec.append(menuBlock(m));
-  const book = Object.assign(el('a', 'btn secondary small', `📅 Prenota ${s.service.name.toLowerCase()}`), { href: bookUrl(day, s.service.id) });
+  const book = Object.assign(el('a', 'btn secondary small', t('📅 Prenota: {service}', { service: t(s.service.name).toLowerCase() })), { href: bookUrl(day, s.service.id) });
   book.style.marginTop = '10px';
   sec.append(book);
   box.append(sec);
@@ -100,7 +98,7 @@ function menuBlock(m) {
   const wrap = el('div', 'menu');
   const head = el('div', 'menu-head');
   head.append(el('h3', '', m.title));
-  if (m.priceCents !== null) head.append(el('span', 'price', `${euro(m.priceCents)} a persona`));
+  if (m.priceCents !== null) head.append(el('span', 'price', t('{price} a persona', { price: euro(m.priceCents) })));
   wrap.append(head);
   if (m.description) wrap.append(el('p', 'muted small', m.description));
   if (m.photos.length) {
@@ -110,7 +108,7 @@ function menuBlock(m) {
   }
   let section;
   for (const it of m.items) {
-    if (it.section && it.section !== section) wrap.append(el('h4', 'menu-section', it.section));
+    if (it.section && it.section !== section) wrap.append(el('h4', 'menu-section', t(it.section)));
     section = it.section;
     const row = el('div', 'dish');
     const left = el('div');

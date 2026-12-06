@@ -37,7 +37,7 @@ Si passa da una all'altra con la barra in basso, oppure scorrendo col dito.
 | ☕ **Tessera** | il **QR da mostrare al bancone**, il tuo codice e i punti |
 | 🎁 **Premi** | i premi che puoi avere con i punti, quanti ne mancano, e lo storico dei movimenti |
 | 📅 **Prenota** | prenotare un tavolo, il menù, le tue prenotazioni e le giornate speciali |
-| ⚙️ **Impostazioni** | notifiche, schermata Home, novità, email e password, uscita e cancellazione |
+| ⚙️ **Impostazioni** | notifiche, schermata Home, lingua, novità, email e password, uscita e cancellazione |
 
 ### 1.3 Raccogliere i punti
 
@@ -109,6 +109,12 @@ Dopo la conferma:
 - **Cancella la mia tessera:** elimina per sempre tessera, punti e dati.
 - Le tessere senza visite per 24 mesi vengono cancellate in automatico. Trovi tutto nell'informativa privacy (**/privacy**).
 
+### 1.9 La lingua
+
+La tessera e tutte le pagine si vedono in italiano, inglese, spagnolo, francese, tedesco, olandese, russo e serbo. All'inizio si usa la lingua del telefono; per cambiarla c'è il menu con la bandierina in alto nelle pagine e, nella tessera, in ⚙️ **Impostazioni → 🌐 Lingua**. Anche le notifiche arrivano nella lingua scelta.
+
+I nomi dei piatti e i testi scritti dal locale (novità, giornate speciali) restano come li ha scritti il locale.
+
 ---
 
 ## 2. Per lo staff
@@ -122,6 +128,8 @@ In tutte e due si entra con il **PIN personale**: ogni operazione resta firmata 
 
 > **Consiglio:** sul telefono di servizio aggiungi **/libro** alla schermata Home: si installa come app "Prenotazioni".
 > Il libro si apre anche **senza rete**, in sola lettura, con gli ultimi giorni scaricati.
+>
+> Bancone, libro e pannello hanno il menu della lingua con la bandierina: ognuno può usare la sua.
 
 ### 2.1 Il bancone (/staff)
 

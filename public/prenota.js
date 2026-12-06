@@ -1,4 +1,4 @@
-import { $, api, toast, loadConfig, registerSW, calendarButtons } from '/common.js';
+import { $, api, toast, loadConfig, registerSW, calendarButtons, t, tn, locale, dayLabel, capitalize as cap } from '/common.js';
 
 registerSW();
 const cfg = loadConfig();
@@ -7,23 +7,23 @@ const cfg = loadConfig();
 const cardToken = localStorage.getItem('pw_token');
 const BOOKINGS_KEY = 'pw_bookings';
 const STATUS = {
-  pending: '⏳ In attesa di conferma',
-  confirmed: '✅ Confermata',
-  arrived: '🙂 Grazie della visita',
-  noshow: 'Non vi abbiamo visto',
-  cancelled: 'Disdetta',
-  rejected: '❌ Non disponibile',
+  pending: t('⏳ In attesa di conferma'),
+  confirmed: t('✅ Confermata'),
+  arrived: t('🙂 Grazie della visita'),
+  noshow: t('Non vi abbiamo visto'),
+  cancelled: t('Disdetta'),
+  rejected: t('❌ Non disponibile'),
 };
 
-const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+// Nomi dei giorni da lunedì (il 1° gennaio 2024 era lunedì), nella lingua della pagina.
+const DOW = Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' }));
 function addDays(date, n) {
   const d = new Date(date + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
-const dayName = (date) => new Date(date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-const persons = (n) => (n === 1 ? '1 persona' : `${n} persone`);
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const dayName = (date) => dayLabel(date);
+const persons = (n) => tn(n, '1 persona', '{n} persone');
 
 let info = null;
 let month = null; // "YYYY-MM-01"
@@ -61,11 +61,12 @@ async function init() {
   await loadMine();
   if (!info.enabled) {
     $('#closed').classList.remove('hidden');
-    if (info.phone) $('#closed-phone').textContent = ` Chiamaci al ${info.phone}, ti aspettiamo!`;
+    if (info.phone) $('#closed-phone').textContent = ' ' + t('Chiamaci al {phone}, ti aspettiamo!', { phone: info.phone });
     return;
   }
   $('#flow').classList.remove('hidden');
-  $('#party-hint').textContent = `Online fino a ${info.maxPartyOnline} persone.` + (info.phone ? ` Per gruppi più grandi chiamaci al ${info.phone}.` : '');
+  $('#party-hint').textContent = tn(info.maxPartyOnline, 'Online fino a 1 persona.', 'Online fino a {n} persone.')
+    + (info.phone ? ' ' + t('Per gruppi più grandi chiamaci al {phone}.', { phone: info.phone }) : '');
   month = info.today.slice(0, 8) + '01';
   if (wantedDate && wantedDate >= info.today && wantedDate <= info.lastDay) {
     month = wantedDate.slice(0, 8) + '01';
@@ -106,13 +107,13 @@ $('#m-next').onclick = () => { month = monthAdd(month, 1); loadMonth(); };
 async function loadMonth() {
   const first = new Date(month + 'T00:00:00Z');
   const daysInMonth = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  $('#m-label').textContent = `${MONTHS[first.getUTCMonth()]} ${first.getUTCFullYear()}`;
+  $('#m-label').textContent = first.toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
   $('#m-prev').disabled = month <= info.today.slice(0, 8) + '01';
   $('#m-next').disabled = monthAdd(month, 1) > info.lastDay;
 
   const days = await api(`/api/booking/calendar?from=${month}&days=${daysInMonth}&party=${party()}`);
   const cal = $('#cal');
-  cal.replaceChildren(...['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'].map((d) => Object.assign(document.createElement('div'), { className: 'dow', textContent: d })));
+  cal.replaceChildren(...DOW.map((d) => Object.assign(document.createElement('div'), { className: 'dow', textContent: d })));
   for (let i = 0; i < (first.getUTCDay() + 6) % 7; i++) cal.append(document.createElement('div'));
   for (const d of days) {
     const b = document.createElement('button');
@@ -121,7 +122,7 @@ async function loadMonth() {
     b.className = d.status + (d.special ? ' special' : '');
     b.disabled = !['free', 'few'].includes(d.status);
     b.classList.toggle('sel', d.date === picked.date);
-    b.setAttribute('aria-label', `${dayName(d.date)}: ${{ free: 'posti liberi', few: 'pochi posti', full: 'pieno', closed: 'chiuso', out: 'non prenotabile' }[d.status]}`);
+    b.setAttribute('aria-label', `${dayName(d.date)}: ${{ free: t('posti liberi'), few: t('pochi posti'), full: t('pieno'), closed: t('chiuso'), out: t('non prenotabile') }[d.status]}`);
     b.onclick = () => { picked = { date: d.date }; loadMonth(); loadDay(d.date); };
     cal.append(b);
   }
@@ -135,23 +136,24 @@ async function loadDay(date) {
   $('#day-label').textContent = cap(dayName(date));
   const box = $('#day');
   box.replaceChildren();
-  if (!services.length) box.innerHTML = '<p class="muted">Quel giorno siamo chiusi.</p>';
+  if (!services.length) box.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: t('Quel giorno siamo chiusi.') }));
   else {
     const menu = document.createElement('a');
     menu.className = 'small';
     menu.href = `/menu?d=${date}`;
-    menu.textContent = '🍽 Vedi il menù di questo giorno';
+    menu.textContent = t('🍽 Vedi il menù di questo giorno');
     box.append(menu);
   }
   for (const s of services) {
     const h = document.createElement('h3');
-    h.textContent = s.name;
+    h.textContent = t(s.name);
     h.id = `svc-${s.id}`;
     h.style.marginTop = '10px';
     if (s.special) {
       const sp = document.createElement('div');
       sp.className = 'special-banner';
-      sp.innerHTML = '<img alt="" class="hidden"><div><span class="tag">⭐ Giornata speciale</span> <strong></strong><div class="small"></div></div>';
+      sp.innerHTML = '<img alt="" class="hidden"><div><span class="tag"></span> <strong></strong><div class="small"></div></div>';
+      sp.querySelector('.tag').textContent = t('⭐ Giornata speciale');
       if (s.special.photo) { sp.querySelector('img').src = s.special.photo; sp.querySelector('img').classList.remove('hidden'); }
       sp.querySelector('strong').textContent = s.special.title;
       sp.querySelector('.small').textContent = s.special.description ?? '';
@@ -171,7 +173,7 @@ async function loadDay(date) {
     if (!s.special) box.append(h);
     if (s.note && !s.special) box.append(Object.assign(document.createElement('p'), { className: 'muted small', textContent: s.note }));
     box.append(slots);
-    if (!s.slots.some((x) => x.free)) box.append(Object.assign(document.createElement('p'), { className: 'muted small', textContent: `${s.name}: tutto pieno per ${persons(party())}.` }));
+    if (!s.slots.some((x) => x.free)) box.append(Object.assign(document.createElement('p'), { className: 'muted small', textContent: t('{service}: tutto pieno per {people}.', { service: t(s.name), people: persons(party()) }) }));
   }
   // Se l'orario scelto non è più libero (es. cambiate le persone), si riparte dalla scelta.
   const still = services.find((s) => s.id === picked.serviceId)?.slots.find((x) => x.time === picked.time)?.free;
@@ -188,7 +190,7 @@ function pick(date, service, time) {
 }
 
 function updateSummary() {
-  $('#summary').textContent = `${cap(dayName(picked.date))} · ${picked.service} alle ${picked.time} · ${persons(party())}`;
+  $('#summary').textContent = `${cap(dayName(picked.date))} · ${t('{service} alle {time}', { service: t(picked.service), time: picked.time })} · ${persons(party())}`;
 }
 
 // ---------------------------------------------------------------- invio
@@ -197,9 +199,9 @@ $('#form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = e.submitter ?? $('#form button');
   $('#err').textContent = '';
-  if (!$('#name').value.trim()) return ($('#err').textContent = 'Scrivi il tuo nome 🙂');
-  if (($('#phone').value.match(/\d/g) || []).length < 6) return ($('#err').textContent = 'Lasciaci un numero di telefono');
-  if (!cardToken && !$('#privacy').checked) return ($('#err').textContent = "Serve la spunta sull'informativa privacy");
+  if (!$('#name').value.trim()) return ($('#err').textContent = t('Scrivi il tuo nome 🙂'));
+  if (($('#phone').value.match(/\d/g) || []).length < 6) return ($('#err').textContent = t('Lasciaci un numero di telefono'));
+  if (!cardToken && !$('#privacy').checked) return ($('#err').textContent = t("Serve la spunta sull'informativa privacy"));
   btn.disabled = true;
   try {
     const b = await api('/api/booking', { token: cardToken, method: 'POST', body: {
@@ -211,7 +213,7 @@ $('#form').addEventListener('submit', async (e) => {
     picked = { date: null };
     $('#form').classList.add('hidden');
     $('#day-box').classList.add('hidden');
-    toast('Richiesta inviata! Ti confermiamo il prima possibile 📅', 4000);
+    toast(t('Richiesta inviata! Ti confermiamo il prima possibile 📅'), 4000);
     await loadMine();
     loadMonth();
     scrollTo({ top: 0, behavior: 'smooth' });
@@ -236,21 +238,21 @@ async function loadMine() {
     const el = document.createElement('div');
     el.className = 'op' + (['cancelled', 'rejected'].includes(b.status) ? ' voided' : '');
     el.innerHTML = '<div><div><strong></strong></div><div class="muted small"></div><div class="small"></div></div><div></div>';
-    el.querySelector('strong').textContent = `${cap(dayName(b.date))} alle ${b.time}`;
-    el.querySelector('.muted').textContent = `${b.service} · ${persons(b.party)} · a nome ${b.name}`;
-    el.querySelector('.small:not(.muted)').textContent = STATUS[b.status] + (b.status === 'rejected' && info?.phone ? ` · chiamaci al ${info.phone}` : '');
+    el.querySelector('strong').textContent = cap(t('{day} alle {time}', { day: dayName(b.date), time: b.time }));
+    el.querySelector('.muted').textContent = `${t(b.service)} · ${persons(b.party)} · ${t('a nome {name}', { name: b.name })}`;
+    el.querySelector('.small:not(.muted)').textContent = STATUS[b.status] + (b.status === 'rejected' && info?.phone ? ' · ' + t('chiamaci al {phone}', { phone: info.phone }) : '');
     if (b.canCancel) {
       el.style.display = 'block';
       el.lastChild.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
       el.lastChild.append(...calendarButtons(b, businessName));
       const c = document.createElement('button');
       c.className = 'btn ghost small';
-      c.textContent = 'Disdici';
+      c.textContent = t('Disdici');
       c.onclick = async () => {
-        if (!confirm(`Disdire la prenotazione di ${dayName(b.date)} alle ${b.time}?`)) return;
+        if (!confirm(t('Disdire la prenotazione di {day} alle {time}?', { day: dayName(b.date), time: b.time }))) return;
         try {
           await api(`/api/booking/${b.token}/cancel`, { method: 'POST' });
-          toast('Prenotazione disdetta. Grazie di averci avvisato!');
+          toast(t('Prenotazione disdetta. Grazie di averci avvisato!'));
           loadMine();
           if (info.enabled) loadMonth();
         } catch (err) { toast(err.message); }

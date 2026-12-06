@@ -1,4 +1,4 @@
-import { $, api, toast, fmtDate, loadConfig } from '/common.js';
+import { $, api, toast, fmtDate, loadConfig, t, tn, locale } from '/common.js';
 
 loadConfig();
 let stream = null;
@@ -10,7 +10,7 @@ const show = (id) => ['login', 'scan', 'customer'].forEach((s) => $('#' + s).cla
 async function init() {
   const { role, staffName } = await api('/api/session');
   if (!role) { show('login'); return $('#pin').focus(); }
-  $('#who').textContent = staffName || 'Bancone';
+  $('#who').textContent = t(staffName || 'Bancone');
   $('#logout').classList.remove('hidden');
   $('#to-libro').classList.remove('hidden');
   checkPending();
@@ -21,7 +21,7 @@ async function init() {
 async function checkPending() {
   try {
     const { count } = await api('/api/staff/bookings/pending');
-    $('#to-libro').textContent = count ? `📅 Prenotazioni · ${count} da confermare` : '📅 Prenotazioni';
+    $('#to-libro').textContent = count ? `📅 ${t('Prenotazioni')} · ${tn(count, '1 da confermare', '{n} da confermare')}` : `📅 ${t('Prenotazioni')}`;
     $('#to-libro').classList.toggle('secondary', !!count);
     $('#to-libro').classList.toggle('ghost', !count);
   } catch { /* riproviamo al prossimo giro */ }
@@ -57,7 +57,7 @@ async function startScan() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
   } catch {
-    $('#scan-msg').textContent = 'Fotocamera non disponibile: scrivi il codice qui sotto.';
+    $('#scan-msg').textContent = t('Fotocamera non disponibile: scrivi il codice qui sotto.');
     return;
   }
   const video = $('#video');
@@ -117,13 +117,13 @@ async function lookup(raw) {
     renderCustomer(await api(`/api/staff/customer/${encodeURIComponent(text)}`));
     $('#manual-code').value = '';
   } catch (err) {
-    toast(err.status === 401 ? 'Sessione scaduta' : err.message);
+    toast(err.status === 401 ? t('Sessione scaduta') : err.message);
     if (err.status === 401) return location.reload();
     startScan();
   }
 }
 
-const euro = (cents) => (cents / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+const euro = (cents) => (cents / 100).toLocaleString(locale, { style: 'currency', currency: 'EUR' });
 const pointsFor = (cents) => Math.floor((cents * (current?.rules.pointsPerEuro ?? 1)) / 100 + 1e-9);
 
 /** "12,50" / "12.5" / "12" -> 1250 centesimi (null se non valido). */
@@ -140,15 +140,18 @@ function renderCustomer(c) {
   show('customer');
   $('#c-name').textContent = c.name;
   $('#c-points').textContent = c.points;
-  $('#c-meta').textContent = `Cliente dal ${fmtDate(c.memberSince, { day: 'numeric', month: 'short', year: 'numeric' })}`;
-  $('#c-badges').innerHTML = c.birthdayToday ? '<span class="badge">🎂 Oggi è il suo compleanno!</span>' : '';
+  $('#c-meta').textContent = t('Cliente dal {date}', { date: fmtDate(c.memberSince, { day: 'numeric', month: 'short', year: 'numeric' }) });
+  $('#c-badges').replaceChildren();
+  if (c.birthdayToday) $('#c-badges').append(Object.assign(document.createElement('span'), { className: 'badge', textContent: t('🎂 Oggi è il suo compleanno!') }));
 
   const warnings = [];
   if (!c.scanVerified) {
-    warnings.push('⚠️ Codice scritto a mano o QR vecchio: controlla che la persona sia davvero quella della tessera.');
+    warnings.push(t('⚠️ Codice scritto a mano o QR vecchio: controlla che la persona sia davvero quella della tessera.'));
   }
   if (c.lastPurchaseSecondsAgo !== null && c.lastPurchaseSecondsAgo < 120) {
-    warnings.push(`⚠️ Ha già avuto punti ${c.lastPurchaseSecondsAgo < 60 ? 'pochi secondi' : 'un minuto'} fa: attento a non segnare due volte lo stesso scontrino.`);
+    warnings.push(c.lastPurchaseSecondsAgo < 60
+      ? t('⚠️ Ha già avuto punti pochi secondi fa: attento a non segnare due volte lo stesso scontrino.')
+      : t('⚠️ Ha già avuto punti un minuto fa: attento a non segnare due volte lo stesso scontrino.'));
   }
   const warn = $('#c-warn');
   warn.textContent = warnings.join(' ');
@@ -161,10 +164,11 @@ function renderCustomer(c) {
   for (const r of c.rewards) {
     const el = document.createElement('div');
     el.className = 'reward';
-    el.innerHTML = '<div class="emoji">🎁</div><div style="flex:1"><strong></strong><span class="muted small"></span></div><button class="btn small">Usa ora</button>';
+    el.innerHTML = '<div class="emoji">🎁</div><div style="flex:1"><strong></strong><span class="muted small"></span></div><button class="btn small"></button>';
+    el.querySelector('button').textContent = t('Usa ora');
     el.querySelector('strong').textContent = r.label;
-    el.querySelector('span').textContent = r.expiresAt ? `scade il ${fmtDate(r.expiresAt)}` : 'senza scadenza';
-    el.querySelector('button').onclick = (e) => act(e.target, `/api/staff/reward/${r.id}/redeem`, {}, 'Omaggio riscattato ✓');
+    el.querySelector('span').textContent = r.expiresAt ? t('scade il {date}', { date: fmtDate(r.expiresAt) }) : t('senza scadenza');
+    el.querySelector('button').onclick = (e) => act(e.target, `/api/staff/reward/${r.id}/redeem`, {}, t('Omaggio riscattato ✓'));
     box.append(el);
   }
 
@@ -178,15 +182,16 @@ function renderCustomer(c) {
     el.className = 'prize' + (ready ? ' ready' : '');
     el.innerHTML = '<div class="emoji"></div><div class="body"><strong></strong><div class="muted small"></div></div><button class="btn small"></button>';
     el.querySelector('.emoji').textContent = item.emoji;
-    el.querySelector('strong').textContent = item.title;
-    el.querySelector('.muted').textContent = ready ? `${item.points} punti` : `${item.points} punti · ne mancano ${item.points - c.points}`;
+    el.querySelector('strong').textContent = t(item.title);
+    el.querySelector('.muted').textContent = tn(item.points, '1 punto', '{n} punti') + (ready ? '' : ' · ' + tn(item.points - c.points, 'ne manca 1', 'ne mancano {n}'));
     const btn = el.querySelector('button');
     btn.textContent = `−${item.points}`;
     btn.disabled = !ready;
     if (!ready) btn.className = 'btn ghost small';
     btn.onclick = (e) => {
-      if (!confirm(`Riscattare ${item.emoji} ${item.title} per ${item.points} punti?`)) return;
-      act(e.target, `/api/staff/customer/${c.code}/redeem`, { catalogId: item.id }, `${item.emoji} ${item.title}: buon appetito!`);
+      const prize = `${item.emoji} ${t(item.title)}`;
+      if (!confirm(tn(item.points, 'Riscattare {prize} per 1 punto?', 'Riscattare {prize} per {n} punti?', { prize }))) return;
+      act(e.target, `/api/staff/customer/${c.code}/redeem`, { catalogId: item.id }, t('{prize}: buon appetito!', { prize }));
     };
     cat.append(el);
   }
@@ -199,17 +204,17 @@ function renderCustomer(c) {
     const el = document.createElement('div');
     el.className = 'op' + (l.voided ? ' voided' : '');
     el.innerHTML = '<div><div class="what"></div><div class="muted small"></div></div><div style="display:flex;gap:8px;align-items:center"><span class="pts"></span></div>';
-    el.querySelector('.what').textContent = l.kind === 'purchase' ? `Spesa ${euro(l.amountCents)}` : l.label || l.kind;
-    el.querySelector('.muted').textContent = `${fmtDate(l.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${l.staffName ? ' · ' + l.staffName : ''}`;
+    el.querySelector('.what').textContent = l.kind === 'purchase' ? t('Spesa {amount}', { amount: euro(l.amountCents) }) : l.label || l.kind;
+    el.querySelector('.muted').textContent = `${fmtDate(l.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${l.staffName ? ' · ' + t(l.staffName) : ''}`;
     const pts = el.querySelector('.pts');
     pts.textContent = `${l.points > 0 ? '+' : ''}${l.points}`;
     if (l.points > 0) pts.classList.add('plus');
     if (l.canUndo) {
       const b = document.createElement('button');
       b.className = 'btn ghost small';
-      b.textContent = 'Annulla';
+      b.textContent = t('Annulla');
       b.onclick = (e) => {
-        if (confirm('Annullare questa operazione?')) act(e.target, `/api/staff/ledger/${l.id}/undo`, {}, 'Operazione annullata');
+        if (confirm(t('Annullare questa operazione?'))) act(e.target, `/api/staff/ledger/${l.id}/undo`, {}, t('Operazione annullata'));
       };
       el.lastChild.append(b);
     }
@@ -233,7 +238,7 @@ function updatePreview() {
   const cents = parseCents($('#amount').value);
   const btn = $('#add-points');
   btn.disabled = !cents;
-  btn.textContent = cents ? `Aggiungi ${pointsFor(cents)} punti (${euro(cents)})` : 'Aggiungi punti';
+  btn.textContent = cents ? tn(pointsFor(cents), 'Aggiungi 1 punto ({amount})', 'Aggiungi {n} punti ({amount})', { amount: euro(cents) }) : t('Aggiungi punti');
 }
 $('#amount').addEventListener('input', updatePreview);
 document.querySelectorAll('.presets button').forEach((b) => b.addEventListener('click', () => {
@@ -250,7 +255,8 @@ async function addPurchase(confirmed = false) {
     const c = await api(`/api/staff/customer/${current.code}/purchase`, { method: 'POST', body: { amountCents: cents, confirmed } });
     $('#amount').value = '';
     renderCustomer(c);
-    toast(c.unlocked ? `+${c.earned} punti · sbloccato ${c.unlocked.emoji} ${c.unlocked.title}!` : `+${c.earned} punti ✓`);
+    const plus = tn(c.earned, '+1 punto', '+{n} punti');
+    toast(c.unlocked ? `${plus} · ${t('sbloccato {prize}!', { prize: `${c.unlocked.emoji} ${t(c.unlocked.title)}` })}` : `${plus} ✓`);
   } catch (err) {
     if (err.data?.needsConfirm && confirm(err.message)) return addPurchase(true);
     if (!err.data?.needsConfirm) toast(err.message);

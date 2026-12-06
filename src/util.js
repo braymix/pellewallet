@@ -34,6 +34,7 @@ export function localNow(timeZone) {
   return { date: `${p.year}-${p.month}-${p.day}`, minutes: +p.hour * 60 + +p.minute };
 }
 
+// Frasi italiane: si traducono quando si mandano al telefono (vedi formatReward in server.js).
 export const REWARD_LABELS = {
   welcome: 'Caffè di benvenuto',
   stamps: 'Caffè omaggio — tessera completa',

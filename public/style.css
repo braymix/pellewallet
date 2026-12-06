@@ -423,3 +423,8 @@ main.guide { max-width: 760px; }
 .md table { border-collapse: collapse; width: 100%; font-size: .92rem; }
 .md th, .md td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid #eee2d5; }
 .md th { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+
+/* --- lingua --- */
+select.lang-select { width: auto; max-width: 100%; padding: 7px 10px; font-size: .92rem; border-radius: 10px; }
+.brand [data-lang] { margin-left: auto; }
+.panel [data-lang] select.lang-select { width: 100%; padding: 12px 14px; font-size: 1rem; }

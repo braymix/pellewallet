@@ -2,6 +2,7 @@ import { db, tx, addReward, logEvent } from './db.js';
 import { config } from './config.js';
 import { nowInTz, firstName } from './util.js';
 import { notify } from './inbox.js';
+import { M, P } from './i18n.js';
 import { runPointsExpiry, runInactiveCleanup } from './points.js';
 import { runBookingCleanup, runBookingReminders } from './bookings.js';
 import { pruneOrphanMedia } from './menus.js';
@@ -31,8 +32,8 @@ export async function runBirthdayCheck() {
     });
     await notify(p.id, {
       kind: 'birthday',
-      title: `Buon compleanno, ${firstName(p.name)}! 🎂`,
-      body: `Oggi il caffè te lo offriamo noi: lo trovi tra i tuoi omaggi, vale ${config.birthdayRewardDays} giorni. Ti aspettiamo!`,
+      title: M('Buon compleanno, {name}! 🎂', { name: firstName(p.name) }),
+      body: M('Oggi il caffè te lo offriamo noi: lo trovi tra i tuoi omaggi, vale {days}. Ti aspettiamo!', { days: P(config.birthdayRewardDays, '1 giorno', '{n} giorni') }),
     });
   }
   if (people.length) console.log(`Compleanni: ${people.length} caffè regalati.`);

@@ -1,6 +1,7 @@
 import * as webpush from 'web-push';
 import { db, getSetting, setSetting } from './db.js';
 import { config } from './config.js';
+import { render } from './i18n.js';
 
 let publicKey = null;
 
@@ -19,11 +20,13 @@ export function initPush() {
 
 export const getPublicKey = () => publicKey;
 
+// I testi marcati (vedi i18n.js) arrivano nella lingua di ogni telefono.
 async function sendOne(sub, payload, table) {
+  const msg = { ...payload, title: render(payload.title, sub.lang), body: render(payload.body, sub.lang) };
   try {
     await webpush.sendNotification(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-      JSON.stringify(payload),
+      JSON.stringify(msg),
       { TTL: 60 * 60 * 24 },
     );
     return true;
@@ -49,7 +52,7 @@ export async function sendToSubs(subs, payload, table = 'push_subs') {
 }
 
 export function sendToCustomer(customerId, payload) {
-  const subs = db.prepare('SELECT * FROM push_subs WHERE customer_id = ?').all(customerId);
+  const subs = db.prepare('SELECT p.*, c.lang FROM push_subs p JOIN customers c ON c.id = p.customer_id WHERE p.customer_id = ?').all(customerId);
   return sendToSubs(subs, payload);
 }
 

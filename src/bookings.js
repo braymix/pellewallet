@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { localNow, firstName } from './util.js';
 import { notify } from './inbox.js';
 import { specialFor, hasSpecial, mediaUrl } from './menus.js';
+import { M, P, C, T } from './i18n.js';
 
 // Regole delle prenotazioni online: modificabili dal pannello dei proprietari, salvate in settings.
 const RULES = {
@@ -30,7 +31,7 @@ export function saveBookingSettings(input) {
   for (const [name, r] of Object.entries(RULES)) {
     if (input[name] === undefined) continue;
     const v = Number(input[name]);
-    if (!Number.isFinite(v) || v < r.min || v > r.max) return `Valore non valido per ${name} (tra ${r.min} e ${r.max})`;
+    if (!Number.isFinite(v) || v < r.min || v > r.max) return M('Valore non valido per {name} (tra {min} e {max})', { name, min: r.min, max: r.max });
   }
   for (const [name, r] of Object.entries(RULES)) if (input[name] !== undefined) setSetting(r.key, Number(input[name]));
   if (input.phone !== undefined) setSetting('booking_phone', String(input.phone).replace(/\s+/g, ' ').trim().slice(0, 40));
@@ -186,23 +187,34 @@ export function checkBooking({ date, serviceId, time, party }, { online, exclude
     const w = onlineWindow();
     if (!w.rules.enabled) return { error: 'Le prenotazioni online non sono attive' };
     if (party > w.rules.maxPartyOnline) {
-      return { error: `Per più di ${w.rules.maxPartyOnline} persone chiamaci${w.rules.phone ? ' al ' + w.rules.phone : ''}` };
+      return {
+        error: w.rules.phone
+          ? M('Per più di {people} chiamaci al {phone}', { people: P(w.rules.maxPartyOnline, '1 persona', '{n} persone'), phone: w.rules.phone })
+          : M('Per più di {people} chiamaci', { people: P(w.rules.maxPartyOnline, '1 persona', '{n} persone') }),
+      };
     }
     if (date < w.today || date > w.lastDay) return { error: 'Data fuori dal periodo prenotabile' };
     if (!svc.open || !svc.times.includes(time)) return { error: 'Orario non disponibile' };
-    if (tooSoon(w, date, time)) return { error: `Troppo tardi per prenotare online questo orario: chiamaci${w.rules.phone ? ' al ' + w.rules.phone : ''}` };
+    if (tooSoon(w, date, time)) {
+      return {
+        error: w.rules.phone
+          ? M('Troppo tardi per prenotare online questo orario: chiamaci al {phone}', { phone: w.rules.phone })
+          : 'Troppo tardi per prenotare online questo orario: chiamaci',
+      };
+    }
     if (!slotFree(svc, time, party)) return { error: 'Questo orario si è appena riempito: scegline un altro' };
     return null;
   }
 
   const warnings = [];
-  if (!svc.open) warnings.push({ kind: 'closed', text: `${svc.name} quel giorno è chiuso${svc.note ? ` (${svc.note})` : ''}` });
+  // Testi marcati (i18n.js): lo staff li legge nella sua lingua, anche nello storico.
+  if (!svc.open) warnings.push({ kind: 'closed', text: M('{service} quel giorno è chiuso', { service: C(svc.name) }) + (svc.note ? ` (${svc.note})` : '') });
   else if (svc.covers + party > svc.capacity) {
-    warnings.push({ kind: 'capacity', text: `${svc.name} va oltre la capienza: ${svc.covers + party} coperti su ${svc.capacity}` });
+    warnings.push({ kind: 'capacity', text: M('{service} va oltre la capienza: {n} coperti su {cap}', { service: C(svc.name), n: svc.covers + party, cap: svc.capacity }) });
   }
   const atTime = svc.byTime[time] || 0;
   if (svc.open && svc.slotCapacity && atTime + party > svc.slotCapacity) {
-    warnings.push({ kind: 'slot', text: `Alle ${time} arrivano già ${atTime} persone (massimo ${svc.slotCapacity} per orario)` });
+    warnings.push({ kind: 'slot', text: M('Alle {time} arrivano già {people} (massimo {max} per orario)', { time, people: P(atTime, '1 persona', '{n} persone'), max: svc.slotCapacity }) });
   }
   return warnings.length ? { warning: warnings.map((w) => w.text).join('. '), warnings } : null;
 }
@@ -234,7 +246,7 @@ export function bookingView(b) {
   };
 }
 
-/** Ciò che vede il cliente della sua prenotazione. */
+/** Ciò che vede il cliente della sua prenotazione (il nome del servizio lo traduce la pagina). */
 export function publicBookingView(b) {
   const now = localNow(config.timeZone);
   const future = b.date > now.date || (b.date === now.date && toMin(b.time) > now.minutes);
@@ -273,12 +285,14 @@ function icsFold(line) {
   return [...out, cur].join('\r\n');
 }
 
-/** File .ics (calendario di iPhone, Outlook...) di una prenotazione, con un avviso 2 ore prima. */
-export function bookingIcs(b, { businessName, publicUrl }) {
-  const service = db.prepare('SELECT name FROM booking_services WHERE id = ?').get(b.service_id)?.name ?? 'Tavolo';
+/** File .ics (calendario di iPhone, Outlook...) di una prenotazione, con un avviso 2 ore prima, nella lingua di chi lo scarica. */
+export function bookingIcs(b, { businessName, publicUrl, lang }) {
+  const { t, tn } = T(lang);
+  const service = t(db.prepare('SELECT name FROM booking_services WHERE id = ?').get(b.service_id)?.name ?? 'Tavolo');
   const start = localToUtc(b.date, b.time);
   const end = new Date(start.getTime() + 2 * 3600_000);
-  const people = b.party === 1 ? '1 persona' : `${b.party} persone`;
+  const people = tn(b.party, '1 persona', '{n} persone');
+  const title = t('{service} da {biz}', { service, biz: businessName });
   const lines = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${icsText(businessName)}//Prenotazioni//IT`, 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'BEGIN:VEVENT',
@@ -286,11 +300,13 @@ export function bookingIcs(b, { businessName, publicUrl }) {
     `DTSTAMP:${icsDate(new Date())}`,
     `DTSTART:${icsDate(start)}`,
     `DTEND:${icsDate(end)}`,
-    `SUMMARY:${icsText(`${service} da ${businessName}`)}`,
+    `SUMMARY:${icsText(title)}`,
     `LOCATION:${icsText(businessName)}`,
-    `DESCRIPTION:${icsText(`Prenotazione a nome ${b.name}, ${people}.${b.notes ? ' Note: ' + b.notes : ''}\nPer disdire: ${publicUrl}/prenota`)}`,
+    `DESCRIPTION:${icsText(t('Prenotazione a nome {name}, {people}.', { name: b.name, people })
+      + (b.notes ? ' ' + t('Note: {notes}', { notes: b.notes }) : '')
+      + '\n' + t('Per disdire: {url}', { url: `${publicUrl}/prenota` }))}`,
     `STATUS:${['cancelled', 'rejected'].includes(b.status) ? 'CANCELLED' : 'CONFIRMED'}`,
-    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`${service} da ${businessName}`)}`, 'TRIGGER:-PT2H', 'END:VALARM',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, 'TRIGGER:-PT2H', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR',
   ];
   return lines.map(icsFold).join('\r\n') + '\r\n';
@@ -319,9 +335,9 @@ export async function runBookingReminders() {
     db.prepare(`UPDATE bookings SET reminded_at = datetime('now') WHERE id = ?`).run(b.id);
     await notify(b.customer_id, {
       kind: 'booking', url: '/card#tavolo',
-      title: `A domani, ${firstName(b.customer_name)}! 🍽`,
-      body: `Ti aspettiamo domani a ${b.service.toLowerCase()} alle ${b.time}, ${b.party === 1 ? '1 persona' : `${b.party} persone`}. `
-        + 'Se non riesci a venire disdici dalla tessera, così liberiamo il tavolo.',
+      title: M('A domani, {name}! 🍽', { name: firstName(b.customer_name) }),
+      body: M('Ti aspettiamo domani ({service}) alle {time}, {people}.', { service: C(b.service), time: b.time, people: P(b.party, '1 persona', '{n} persone') })
+        + ' ' + M('Se non riesci a venire disdici dalla tessera, così liberiamo il tavolo.'),
     });
   }
   if (rows.length) console.log(`Prenotazioni: ${rows.length} promemoria per domani.`);

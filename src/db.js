@@ -226,6 +226,11 @@ if (!bookingCols.has('call_attempts')) db.exec('ALTER TABLE bookings ADD COLUMN 
 if (!bookingCols.has('last_call_at')) db.exec('ALTER TABLE bookings ADD COLUMN last_call_at TEXT');
 if (!bookingCols.has('reminded_at')) db.exec('ALTER TABLE bookings ADD COLUMN reminded_at TEXT');
 
+// Lingua di clienti e telefoni dello staff: le notifiche push arrivano nella loro lingua (null = italiano).
+if (!customerCols.has('lang')) db.exec('ALTER TABLE customers ADD COLUMN lang TEXT');
+const staffPushCols = new Set(db.prepare('PRAGMA table_info(staff_push_subs)').all().map((c) => c.name));
+if (!staffPushCols.has('lang')) db.exec('ALTER TABLE staff_push_subs ADD COLUMN lang TEXT');
+
 // Menù, foto e giornate speciali.
 db.exec(`
 -- Foto caricate dai proprietari, salvate nel database così finiscono nel backup notturno.

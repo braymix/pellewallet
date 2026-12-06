@@ -8,10 +8,11 @@
 </head>
 <body>
 <main>
-  <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz></span></div>
+  <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz></span><div data-lang></div></div>
   <article class="panel">
     <h1>Informativa privacy</h1>
     <p class="muted small">Tessera fedeltà digitale · ultimo aggiornamento: 5 dicembre 2026</p>
+    <p class="notice small hidden" id="courtesy">Questa è una traduzione di cortesia: in caso di dubbi fa fede la versione in italiano.</p>
     <!-- BOZZA: completare i campi tra [parentesi quadre] e farla rivedere a un consulente prima della pubblicazione. -->
     <p><strong>Titolare del trattamento:</strong> [Ragione sociale], [indirizzo], P.IVA [numero],
       email [contatto], telefono [numero].</p>
@@ -69,17 +70,18 @@
   <p class="center"><a href="javascript:history.back()">← Indietro</a></p>
 </main>
 <script type="module">
-  import { loadConfig } from '/common.js';
+  import { loadConfig, t, tn, lang } from '/common.js';
+  if (lang !== 'it') document.getElementById('courtesy').classList.remove('hidden');
   // Le durate seguono le regole attuali del locale.
   loadConfig().then((c) => {
-    const months = (n) => `${n} ${n === 1 ? 'mese' : 'mesi'}`;
+    const months = (n) => tn(n, '1 mese', '{n} mesi');
     document.querySelectorAll('[data-expiry]').forEach((el) => {
       if (c.pointsExpiryMonths) el.textContent = months(c.pointsExpiryMonths);
-      else el.closest('li').textContent = 'I punti non scadono.';
+      else el.closest('li').textContent = t('I punti non scadono.');
     });
     document.querySelectorAll('[data-delete]').forEach((el) => {
       if (c.inactiveDeleteMonths) el.textContent = months(c.inactiveDeleteMonths);
-      else el.closest('li').textContent = 'La tessera e i suoi dati restano finché non la cancelli tu.';
+      else el.closest('li').textContent = t('La tessera e i suoi dati restano finché non la cancelli tu.');
     });
   });
 </script>

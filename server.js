@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
@@ -18,12 +19,15 @@ import {
 import {
   generateCode, generateToken, normalizeCode, nowInTz, REWARD_LABELS, firstName, safeEqual, hashPassword, verifyPassword,
 } from './src/util.js';
+import { i18nMiddleware, T, M, P, D, C, render, renderKnown } from './src/i18n.js';
+import { isLang } from './public/i18n-core.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '20kb' }));
+app.use(i18nMiddleware);
 
 initPush();
 migrateToPoints();
@@ -193,16 +197,17 @@ app.get('/manifest.webmanifest', (req, res) => {
   const t = typeof req.query.t === 'string' && /^[\w-]{20,64}$/.test(req.query.t) ? req.query.t : null;
   // Il libro delle prenotazioni si installa come app a parte sul telefono dello staff (su iPhone serve per le notifiche).
   const libro = req.query.app === 'libro';
+  const tr = req.tr.t;
   res.type('application/manifest+json').json({
     ...(libro && { id: '/libro' }),
-    name: libro ? `${config.businessName} — Prenotazioni` : `${config.businessName} — Tessera caffè`,
-    short_name: libro ? 'Prenotazioni' : config.businessName,
+    name: libro ? `${config.businessName} — ${tr('Prenotazioni')}` : `${config.businessName} — ${tr('Tessera caffè')}`,
+    short_name: libro ? tr('Prenotazioni') : config.businessName,
     start_url: libro ? '/libro' : t ? `/card?t=${t}` : '/',
     scope: '/',
     display: 'standalone',
     background_color: '#f6efe6',
     theme_color: '#5a3320',
-    lang: 'it',
+    lang: req.lang,
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -232,7 +237,7 @@ function credentialsError(email, password, exceptId = 0) {
   if (email && !validEmail(email)) return 'Email non valida';
   if (!password) return null;
   if (!email) return "Per usare la password serve anche l'email";
-  if (password.length < MIN_PASSWORD) return `La password deve avere almeno ${MIN_PASSWORD} caratteri`;
+  if (password.length < MIN_PASSWORD) return M('La password deve avere almeno {n} caratteri', { n: MIN_PASSWORD });
   if (password.length > 200) return 'Password troppo lunga';
   const taken = db.prepare('SELECT 1 FROM customers WHERE email = ? AND password_hash IS NOT NULL AND id <> ?').get(email, exceptId);
   if (taken) return "C'è già una tessera protetta con questa email: usa \"Recupera la tessera\"";
@@ -260,16 +265,16 @@ app.post('/api/signup', (req, res) => {
     let code;
     do code = generateCode(); while (db.prepare('SELECT 1 FROM customers WHERE code = ?').get(code));
     const { lastInsertRowid: id } = db.prepare(`
-      INSERT INTO customers (token, code, name, email, password_hash, birth_month, birth_day, news_opt_in, last_activity_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(token, code, name, email, password ? hashPassword(password) : null, month, day, b.newsOptIn ? 1 : 0);
+      INSERT INTO customers (token, code, name, email, password_hash, birth_month, birth_day, news_opt_in, last_activity_at, lang)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`).run(token, code, name, email, password ? hashPassword(password) : null, month, day, b.newsOptIn ? 1 : 0, req.lang);
     logEvent(id, 'signup');
     addReward(id, 'welcome', config.welcomeRewardDays);
     return { id, code };
   });
   notify(customer.id, {
     kind: 'welcome', push: false,
-    title: `Benvenuto, ${firstName(name)}! ☕`,
-    body: `Il primo caffè è offerto da noi: mostra il QR della tessera al bancone. Da ora ogni euro speso diventa punti.`,
+    title: M('Benvenuto, {name}! ☕', { name: firstName(name) }),
+    body: M('Il primo caffè è offerto da noi: mostra il QR della tessera al bancone. Da ora ogni euro speso diventa punti.'),
   });
   res.status(201).json({ token, code: customer.code });
 });
@@ -306,11 +311,17 @@ function requireCustomer(req, res, next) {
   const token = req.get('x-card-token');
   const c = token && db.prepare('SELECT * FROM customers WHERE token = ?').get(token);
   if (!c) return res.status(401).json({ error: 'Tessera non trovata' });
+  // La lingua scelta sulla tessera vale anche per le notifiche push.
+  const h = req.get('x-lang');
+  if (isLang(h) && h !== c.lang) {
+    db.prepare('UPDATE customers SET lang = ? WHERE id = ?').run(h, c.id);
+    c.lang = h;
+  }
   req.customer = c;
   next();
 }
 
-const formatReward = (r) => ({ id: r.id, kind: r.kind, label: REWARD_LABELS[r.kind] || 'Caffè omaggio', expiresAt: r.expires_at });
+const formatReward = (r, lang) => ({ id: r.id, kind: r.kind, label: T(lang).t(REWARD_LABELS[r.kind] || 'Caffè omaggio'), expiresAt: r.expires_at });
 
 app.get('/api/me', requireCustomer, (req, res) => {
   const c = req.customer;
@@ -322,7 +333,7 @@ app.get('/api/me', requireCustomer, (req, res) => {
     pointsPerEuro: loyaltySettings().pointsPerEuro,
     pointsExpiryMonths: loyaltySettings().pointsExpiryMonths,
     catalog: activeCatalog(),
-    history: ledgerView(recentLedger(c.id, 12)),
+    history: ledgerView(recentLedger(c.id, 12), { lang: req.lang }),
     // Novità eliminate dai proprietari: la tessera chiude la notifica se è ancora sul telefono.
     removedNews: db.prepare(`SELECT id FROM announcements WHERE deleted_at > datetime('now', '-30 days')`).all().map((r) => r.id),
     newsOptIn: !!c.news_opt_in,
@@ -330,8 +341,8 @@ app.get('/api/me', requireCustomer, (req, res) => {
     email: c.email,
     hasPassword: !!c.password_hash,
     memberSince: c.created_at,
-    rewards: activeRewards(c.id).map(formatReward),
-    inbox: inboxFor(c.id),
+    rewards: activeRewards(c.id).map((r) => formatReward(r, req.lang)),
+    inbox: inboxFor(c.id, req.lang),
     bookingEnabled: bookingSettings().enabled,
     specials: upcomingSpecials(today(), 30).slice(0, 5),
     bookings: db.prepare(`SELECT * FROM bookings WHERE customer_id = ? AND date >= ? ORDER BY date, time LIMIT 10`)
@@ -355,7 +366,7 @@ function parseScan(raw) {
   if (!m) return { code: normalizeCode(raw), verified: false }; // codice digitato o vecchio QR fisso
   const code = m[1].toUpperCase();
   const ts36 = m[2].toLowerCase();
-  if (!safeEqual(m[3], qrSig(code, ts36))) return { error: 'QR non valido' };
+  if (!safeEqual(m[3], qrSig(code, ts36))) return { error: 'QR non valido' }; // tradotti dal middleware
   if (Math.abs(Date.now() / 1000 - parseInt(ts36, 36)) > QR_TTL) {
     return { error: 'QR scaduto: chiedi al cliente di riaprire la tessera (niente screenshot)' };
   }
@@ -399,8 +410,8 @@ app.delete('/api/me/push', requireCustomer, (req, res) => {
 
 app.post('/api/me/test-push', requireCustomer, async (req, res) => {
   const sent = await sendToCustomer(req.customer.id, {
-    title: `Ciao ${firstName(req.customer.name)}! ☕`,
-    body: 'Le notifiche funzionano. Ti scriveremo solo per cose belle, promesso.',
+    title: M('Ciao {name}! ☕', { name: firstName(req.customer.name) }),
+    body: M('Le notifiche funzionano. Ti scriveremo solo per cose belle, promesso.'),
     url: '/card', tag: 'test',
   });
   res.json({ sent });
@@ -409,7 +420,7 @@ app.post('/api/me/test-push', requireCustomer, async (req, res) => {
 app.post('/api/me/inbox/read', requireCustomer, (req, res) => {
   const ids = req.body?.all ? 'all' : Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 100) : [];
   markRead(req.customer.id, ids, req.body?.read !== false);
-  res.json({ inbox: inboxFor(req.customer.id) });
+  res.json({ inbox: inboxFor(req.customer.id, req.lang) });
 });
 
 app.post('/api/me/prefs', requireCustomer, (req, res) => {
@@ -430,13 +441,13 @@ const secondsSince = (d) => (d ? Math.round((Date.now() - Date.parse(d.replace('
 const recentLedger = (customerId, limit) =>
   db.prepare('SELECT * FROM ledger WHERE customer_id = ? ORDER BY id DESC LIMIT ?').all(customerId, limit);
 
-function ledgerView(rows, { staff = false } = {}) {
+function ledgerView(rows, { staff = false, lang } = {}) {
   return rows.map((l) => ({
     id: l.id,
     kind: l.kind,
     amountCents: l.amount_cents,
     points: l.points,
-    label: l.label,
+    label: renderKnown(l.label, lang),
     createdAt: l.created_at,
     voided: !!l.voided_at,
     ...(staff && {
@@ -446,7 +457,7 @@ function ledgerView(rows, { staff = false } = {}) {
   }));
 }
 
-function staffView(c) {
+function staffView(c, lang) {
   const { month, day } = nowInTz(config.timeZone);
   const rules = loyaltySettings();
   const lastPurchase = db.prepare(`SELECT created_at FROM ledger WHERE customer_id = ? AND kind = 'purchase' AND voided_at IS NULL
@@ -458,9 +469,9 @@ function staffView(c) {
     memberSince: c.created_at,
     birthdayToday: c.birth_month === month && c.birth_day === day,
     lastPurchaseSecondsAgo: secondsSince(lastPurchase?.created_at),
-    rewards: activeRewards(c.id).map(formatReward),
+    rewards: activeRewards(c.id).map((r) => formatReward(r, lang)),
     catalog: activeCatalog(),
-    ledger: ledgerView(recentLedger(c.id, 5), { staff: true }),
+    ledger: ledgerView(recentLedger(c.id, 5), { staff: true, lang }),
     rules: { pointsPerEuro: rules.pointsPerEuro, confirmAboveEur: rules.confirmAboveEur, maxPurchaseEur: rules.maxPurchaseEur },
   };
 }
@@ -472,14 +483,14 @@ function findByCode(req, res) {
 }
 
 const customerById = (id) => db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
-const euro = (cents) => (cents / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+const euro = (cents, locale = 'it-IT') => (cents / 100).toLocaleString(locale, { style: 'currency', currency: 'EUR' });
 
 app.get('/api/staff/customer/:code', requireRole('staff'), (req, res) => {
   const scan = parseScan(req.params.code);
   if (scan.error) return res.status(409).json({ error: scan.error });
   const c = db.prepare('SELECT * FROM customers WHERE code = ?').get(scan.code);
   if (!c) return res.status(404).json({ error: 'Tessera non trovata' });
-  res.json({ ...staffView(c), scanVerified: scan.verified });
+  res.json({ ...staffView(c, req.lang), scanVerified: scan.verified });
 });
 
 // Il cliente ha pagato: lo staff scrive l'importo dello scontrino e la tessera guadagna i punti.
@@ -490,10 +501,10 @@ app.post('/api/staff/customer/:code/purchase', requireRole('staff'), (req, res) 
   const cents = Number(req.body?.amountCents);
   if (!Number.isInteger(cents) || cents <= 0) return res.status(400).json({ error: 'Importo non valido' });
   if (cents > rules.maxPurchaseEur * 100) {
-    return res.status(400).json({ error: `Importo oltre il massimo di ${euro(rules.maxPurchaseEur * 100)}: chiedi ai proprietari` });
+    return res.status(400).json({ error: M('Importo oltre il massimo di {amount}: chiedi ai proprietari', { amount: euro(rules.maxPurchaseEur * 100, req.tr.locale) }) });
   }
   if (cents > rules.confirmAboveEur * 100 && !req.body?.confirmed) {
-    return res.status(409).json({ error: `${euro(cents)} è un importo alto: confermi?`, needsConfirm: true });
+    return res.status(409).json({ error: M('{amount} è un importo alto: confermi?', { amount: euro(cents, req.tr.locale) }), needsConfirm: true });
   }
 
   const earned = pointsFor(cents, rules.pointsPerEuro);
@@ -509,11 +520,11 @@ app.post('/api/staff/customer/:code/purchase', requireRole('staff'), (req, res) 
   if (unlocked) {
     notify(c.id, {
       kind: 'unlocked', url: '/card#premi',
-      title: `Hai ${before + earned} punti! ✨`,
-      body: `Grazie ${firstName(c.name)}! Ora puoi avere ${unlocked.emoji} ${unlocked.title}: chiedilo quando vuoi.`,
+      title: M('Hai {points}! ✨', { points: P(before + earned, '1 punto', '{n} punti') }),
+      body: M('Grazie {name}! Ora puoi avere {emoji} {prize}: chiedilo quando vuoi.', { name: firstName(c.name), emoji: unlocked.emoji, prize: C(unlocked.title) }),
     }).catch(() => {});
   }
-  res.json({ ...staffView(customerById(c.id)), earned, unlocked: unlocked ?? null });
+  res.json({ ...staffView(customerById(c.id), req.lang), earned, unlocked: unlocked ?? null });
 });
 
 // Riscatto di un premio del catalogo con i punti.
@@ -528,11 +539,11 @@ app.post('/api/staff/customer/:code/redeem', requireRole('staff'), (req, res) =>
     if (!r.changes) return false;
     db.prepare(`INSERT INTO ledger (customer_id, kind, points, catalog_id, label, staff_id, staff_name)
                 VALUES (?, 'redeem', ?, ?, ?, ?, ?)`)
-      .run(c.id, -item.points, item.id, `${item.emoji} ${item.title}`, req.staff.id || null, req.staff.name);
+      .run(c.id, -item.points, item.id, M('{emoji} {prize}', { emoji: item.emoji, prize: C(item.title) }), req.staff.id || null, req.staff.name);
     return true;
   });
   if (!ok) return res.status(409).json({ error: 'Punti insufficienti' });
-  res.json(staffView(customerById(c.id)));
+  res.json(staffView(customerById(c.id), req.lang));
 });
 
 // Omaggi a parte (benvenuto, compleanno, vecchie tessere completate).
@@ -543,7 +554,7 @@ app.post('/api/staff/reward/:id/redeem', requireRole('staff'), (req, res) => {
   if (!r) return res.status(409).json({ error: 'Omaggio già usato o scaduto' });
   db.prepare(`UPDATE customers SET last_activity_at = datetime('now') WHERE id = ?`).run(r.customer_id);
   logEvent(r.customer_id, 'redeem');
-  res.json(staffView(customerById(r.customer_id)));
+  res.json(staffView(customerById(r.customer_id), req.lang));
 });
 
 /** Annulla un movimento restituendo o togliendo i punti. Lo staff solo entro UNDO_MINUTES. */
@@ -552,7 +563,7 @@ function undoEntry(id, by, { owner }) {
     const l = db.prepare('SELECT * FROM ledger WHERE id = ?').get(id);
     if (!l || l.voided_at || !['purchase', 'redeem', 'adjust'].includes(l.kind)) return { error: 'Operazione non annullabile' };
     if (!owner && (l.kind === 'adjust' || secondsSince(l.created_at) > UNDO_MINUTES * 60)) {
-      return { error: `Si può annullare solo entro ${UNDO_MINUTES} minuti: chiedi ai proprietari` };
+      return { error: M('Si può annullare solo entro {n} minuti: chiedi ai proprietari', { n: UNDO_MINUTES }) };
     }
     const r = db.prepare('UPDATE customers SET points = points - ? WHERE id = ? AND points - ? >= 0').run(l.points, l.customer_id, l.points);
     if (!r.changes) return { error: 'I punti di questa spesa sono già stati usati: correggi dal pannello' };
@@ -564,7 +575,7 @@ function undoEntry(id, by, { owner }) {
 app.post('/api/staff/ledger/:id/undo', requireRole('staff'), (req, res) => {
   const r = undoEntry(Number(req.params.id), req.staff.name, { owner: req.role === 'admin' });
   if (r.error) return res.status(409).json({ error: r.error });
-  res.json(staffView(customerById(r.customerId)));
+  res.json(staffView(customerById(r.customerId), req.lang));
 });
 
 // ---------------------------------------------------------------- admin (proprietari)
@@ -687,7 +698,7 @@ app.put('/api/admin/staff/:id', requireRole('admin'), (req, res) => {
 app.get('/api/admin/ledger', requireRole('admin'), (req, res) => {
   const rows = db.prepare(`SELECT l.*, c.name AS customer_name, c.code FROM ledger l JOIN customers c ON c.id = l.customer_id
                            WHERE l.kind IN ('purchase', 'redeem', 'adjust') ORDER BY l.id DESC LIMIT 100`).all();
-  res.json(rows.map((l) => ({ ...ledgerView([l], { staff: true })[0], customerName: l.customer_name, code: l.code, voidedBy: l.voided_by })));
+  res.json(rows.map((l) => ({ ...ledgerView([l], { staff: true, lang: req.lang })[0], customerName: l.customer_name, code: l.code, voidedBy: l.voided_by })));
 });
 
 app.post('/api/admin/ledger/:id/undo', requireRole('admin'), (req, res) => {
@@ -710,7 +721,11 @@ app.post('/api/admin/customers/:id/adjust', requireRole('admin'), (req, res) => 
   });
   if (!ok) return res.status(409).json({ error: 'Cliente non trovato o punti insufficienti' });
   if (points > 0) {
-    notify(Number(req.params.id), { kind: 'gift', url: '/card#premi', title: `Hai ricevuto ${points} punti 🎁`, body: note }).catch(() => {});
+    notify(Number(req.params.id), {
+      kind: 'gift', url: '/card#premi',
+      title: M('Hai ricevuto {points} 🎁', { points: P(points, '1 punto', '{n} punti') }),
+      body: M('{note}', { note: C(note) }),
+    }).catch(() => {});
   }
   res.json({ ok: true });
 });
@@ -735,9 +750,12 @@ async function sendAnnouncement({ title, body, url = null, force = false }) {
   const recent = db.prepare(`SELECT created_at FROM announcements WHERE created_at > datetime('now', ?) ORDER BY id DESC LIMIT 1`)
     .get(`-${config.announceMinDays} days`);
   if (recent && !force) {
-    return { status: 429, error: `Avete già mandato una novità negli ultimi ${config.announceMinDays} giorni. Meglio non esagerare!`, canForce: true };
+    return {
+      status: 429, canForce: true,
+      error: M('Avete già mandato una novità negli ultimi {days}. Meglio non esagerare!', { days: P(config.announceMinDays, '1 giorno', '{n} giorni') }),
+    };
   }
-  const subs = db.prepare(`SELECT p.* FROM push_subs p JOIN customers c ON c.id = p.customer_id WHERE c.news_opt_in = 1`).all();
+  const subs = db.prepare(`SELECT p.*, c.lang FROM push_subs p JOIN customers c ON c.id = p.customer_id WHERE c.news_opt_in = 1`).all();
   const { lastInsertRowid: id } = db.prepare('INSERT INTO announcements (title, body, url, recipients) VALUES (?, ?, ?, ?)')
     .run(title, body, url, new Set(subs.map((s) => s.customer_id)).size);
   const delivered = await sendToSubs(subs, { title, body, url: url || '/card#notifiche', tag: `news-${id}` });
@@ -791,7 +809,7 @@ function menuInput(b) {
     const name = cleanText(it?.name, 80);
     if (!name) continue;
     const p = it?.priceCents === null || it?.priceCents === '' || it?.priceCents === undefined ? null : Number(it.priceCents);
-    if (p !== null && (!Number.isInteger(p) || p < 0 || p > 100000)) return { error: `Prezzo non valido per ${name}` };
+    if (p !== null && (!Number.isInteger(p) || p < 0 || p > 100000)) return { error: M('Prezzo non valido per {name}', { name }) };
     items.push({ section: cleanText(it?.section, 40) || null, name, description: cleanText(it?.description, 200) || null, priceCents: p });
   }
   return { title, description, price, weekdays, serviceId, items };
@@ -942,8 +960,9 @@ app.post('/api/admin/specials/:id/announce', requireRole('admin'), async (req, r
   const sd = db.prepare('SELECT * FROM special_days WHERE id = ?').get(Number(req.params.id));
   if (!sd) return res.status(404).json({ error: 'Giornata non trovata' });
   const title = cleanText(req.body?.title, 60) || sd.title;
+  // Il testo automatico si traduce per ogni cliente; la descrizione resta come l'hanno scritta i proprietari.
   const body = cleanText(req.body?.body, 180)
-    || cleanText(`${dayLabel(sd.date).replace(/^./, (c) => c.toUpperCase())}${sd.description ? `: ${sd.description}` : ''}. Prenota il tuo tavolo!`, 180);
+    || (sd.description ? M('{day}: {text}. Prenota il tuo tavolo!', { day: D(sd.date), text: sd.description.slice(0, 140) }) : M('{day}. Prenota il tuo tavolo!', { day: D(sd.date) }));
   const url = `/prenota?d=${sd.date}${sd.service_id ? `&s=${sd.service_id}` : ''}`;
   const r = await sendAnnouncement({ title, body, url, force: !!req.body?.force });
   if (r.error) return res.status(r.status).json({ error: r.error, canForce: r.canForce });
@@ -1003,7 +1022,7 @@ app.post('/api/booking', (req, res) => {
   if (!customer && !b.privacy) return res.status(400).json({ error: "Serve l'accettazione dell'informativa privacy" });
   const pending = db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE phone = ? AND status = 'pending' AND date >= ?`).get(input.phone, today()).n;
   if (pending >= MAX_PENDING_PER_PHONE) {
-    return res.status(429).json({ error: `Hai già ${pending} richieste in attesa: aspetta la nostra risposta` });
+    return res.status(429).json({ error: M('Hai già {n} richieste in attesa: aspetta la nostra risposta', { n: pending }) });
   }
   bookingsByIp.hit(ipKey(req));
 
@@ -1015,7 +1034,7 @@ app.post('/api/booking', (req, res) => {
       INSERT INTO bookings (token, date, service_id, time, party, name, phone, email, notes, status, source, customer_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'online', ?)`)
       .run(token, input.date, input.serviceId, input.time, input.party, input.name, input.phone, input.email, input.notes, customer?.id ?? null);
-    logBooking(id, 'request', null, 'Cliente');
+    logBooking(id, 'request', null, 'Cliente'); // "Cliente", "Bancone", "Proprietari": li traduce la pagina
     return { id };
   });
   if (r.error) return res.status(409).json({ error: r.error });
@@ -1024,8 +1043,8 @@ app.post('/api/booking', (req, res) => {
   if (customer) {
     notify(customer.id, {
       kind: 'booking', push: false, url: '/card#tavolo',
-      title: 'Richiesta di prenotazione inviata 📅',
-      body: `${dayLabel(booking.date)} alle ${booking.time}, ${partyLabel(booking.party)}. Ti avvisiamo appena la confermiamo.`,
+      title: M('Richiesta di prenotazione inviata 📅'),
+      body: M('{day} alle {time}, {people}. Ti avvisiamo appena la confermiamo.', { day: D(booking.date), time: booking.time, people: partyLabel(booking.party) }),
     }).catch(() => {});
   }
   res.status(201).json(publicBookingView(booking));
@@ -1049,7 +1068,7 @@ app.get('/api/booking/:token/calendar.ics', (req, res) => {
   res.type('text/calendar; charset=utf-8')
     .set('Content-Disposition', 'inline; filename="prenotazione.ics"')
     .set('Cache-Control', 'no-store')
-    .send(bookingIcs(b, { businessName: config.businessName, publicUrl: config.publicUrl }));
+    .send(bookingIcs(b, { businessName: config.businessName, publicUrl: config.publicUrl, lang: req.lang }));
 });
 
 app.post('/api/booking/:token/cancel', (req, res) => {
@@ -1057,7 +1076,7 @@ app.post('/api/booking/:token/cancel', (req, res) => {
   if (!b) return res.status(404).json({ error: 'Prenotazione non trovata' });
   if (!publicBookingView(b).canCancel) return res.status(409).json({ error: 'Questa prenotazione non si può più disdire online: chiamaci' });
   db.prepare(`UPDATE bookings SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?`).run(b.id);
-  logBooking(b.id, 'status', 'disdetta dal cliente', 'Cliente');
+  logBooking(b.id, 'status', M('disdetta dal cliente'), 'Cliente');
   notifyStaff(b, 'cancelled');
   res.json(publicBookingView(db.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id)));
 });
@@ -1067,10 +1086,10 @@ app.post('/api/booking/:token/cancel', (req, res) => {
 /** Avvisa i telefoni dello staff di una nuova richiesta online o di una disdetta del cliente. */
 function notifyStaff(b, what) {
   const service = db.prepare('SELECT name FROM booking_services WHERE id = ?').get(b.service_id)?.name ?? '';
-  const when = `${dayLabel(b.date)}, ${service.toLowerCase()} alle ${b.time}`;
+  const when = M('{day}, {service} alle {time}', { day: D(b.date), service: C(service), time: b.time }) + (b.notes ? ` · ${b.notes}` : '');
   const [title, body] = what === 'request'
-    ? [`📅 Nuova richiesta: ${b.name}, ${partyLabel(b.party)}`, `${when}${b.notes ? ` · ${b.notes}` : ''}. Tocca per confermare.`]
-    : [`Disdetta: ${b.name}, ${partyLabel(b.party)}`, `${when}. I posti sono di nuovo liberi.`];
+    ? [M('📅 Nuova richiesta: {name}, {people}', { name: b.name, people: partyLabel(b.party) }), when + '. ' + M('Tocca per confermare.')]
+    : [M('Disdetta: {name}, {people}', { name: b.name, people: partyLabel(b.party) }), when + '. ' + M('I posti sono di nuovo liberi.')];
   sendToStaff({ title, body, url: `/libro?d=${b.date}`, tag: `booking-${b.id}` }).catch(() => {});
 }
 
@@ -1080,10 +1099,10 @@ app.post('/api/staff/push', requireRole('staff'), (req, res) => {
     return res.status(400).json({ error: 'Iscrizione push non valida' });
   }
   const gen = req.staff.id ? db.prepare('SELECT gen FROM staff WHERE id = ?').get(req.staff.id)?.gen ?? 0 : 0;
-  db.prepare(`INSERT INTO staff_push_subs (role, staff_id, gen, endpoint, p256dh, auth) VALUES (?, ?, ?, ?, ?, ?)
+  db.prepare(`INSERT INTO staff_push_subs (role, staff_id, gen, endpoint, p256dh, auth, lang) VALUES (?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(endpoint) DO UPDATE SET role = excluded.role, staff_id = excluded.staff_id, gen = excluded.gen,
-                p256dh = excluded.p256dh, auth = excluded.auth`)
-    .run(req.role, req.staff.id, gen, endpoint, String(keys.p256dh), String(keys.auth));
+                p256dh = excluded.p256dh, auth = excluded.auth, lang = excluded.lang`)
+    .run(req.role, req.staff.id, gen, endpoint, String(keys.p256dh), String(keys.auth), req.lang);
   res.json({ ok: true });
 });
 
@@ -1101,28 +1120,30 @@ app.post('/api/staff/push/test', requireRole('staff'), async (req, res) => {
   const sub = db.prepare('SELECT * FROM staff_push_subs WHERE endpoint = ?').get(String(req.body?.endpoint || ''));
   if (!sub) return res.status(404).json({ error: 'Notifiche non attive su questo telefono' });
   const sent = await sendToSubs([sub], {
-    title: 'Notifiche del libro attive 🔔', body: 'Ti avvisiamo qui quando arriva una richiesta di prenotazione.', url: '/libro', tag: 'libro-test',
+    title: M('Notifiche del libro attive 🔔'), body: M('Ti avvisiamo qui quando arriva una richiesta di prenotazione.'), url: '/libro', tag: 'libro-test',
   }, 'staff_push_subs');
   res.json({ sent });
 });
 
+// Nello storico delle prenotazioni si salvano marcati (i18n.js): ognuno lo legge nella sua lingua.
 const STATUS_LABELS = {
-  pending: 'in attesa', confirmed: 'confermata', arrived: 'arrivati', noshow: 'non si sono presentati',
-  cancelled: 'disdetta', rejected: 'rifiutata',
+  pending: M('in attesa'), confirmed: M('confermata'), arrived: M('arrivati'), noshow: M('non si sono presentati'),
+  cancelled: M('disdetta'), rejected: M('rifiutata'),
 };
-const dayLabel = (date) => new Date(date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-const partyLabel = (n) => (n === 1 ? '1 persona' : `${n} persone`);
+const partyLabel = (n) => P(n, '1 persona', '{n} persone');
 const bookingById = (id) => db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
 
 /** Avvisa il cliente (se la prenotazione è legata a una tessera) di conferme, rifiuti e cambi. */
 function notifyBooking(b, what, reason = '') {
   if (!b.customer_id) return;
-  const when = `${dayLabel(b.date)} alle ${b.time}`;
+  const v = { day: D(b.date), time: b.time, people: partyLabel(b.party) };
+  const why = reason ? ' ' + reason : '';
   const msg = {
-    confirmed: ['Prenotazione confermata ✅', `Vi aspettiamo ${when}, ${partyLabel(b.party)}. A presto!`],
-    rejected: ['Prenotazione non disponibile', `Ci dispiace, ${when} non riusciamo ad accogliervi.${reason ? ' ' + reason : ''} Chiamaci per trovare un altro orario.`],
-    cancelled: ['Prenotazione annullata', `La prenotazione di ${when} è stata annullata.${reason ? ' ' + reason : ''}`],
-    changed: ['Prenotazione modificata 📅', `Ora è ${when}, ${partyLabel(b.party)}.`],
+    confirmed: [M('Prenotazione confermata ✅'), M('Vi aspettiamo {day} alle {time}, {people}. A presto!', v)],
+    rejected: [M('Prenotazione non disponibile'),
+      M('Ci dispiace, {day} alle {time} non riusciamo ad accogliervi.', v) + why + ' ' + M('Chiamaci per trovare un altro orario.')],
+    cancelled: [M('Prenotazione annullata'), M('La prenotazione di {day} alle {time} è stata annullata.', v) + why],
+    changed: [M('Prenotazione modificata 📅'), M('Ora è {day} alle {time}, {people}.', v)],
   }[what];
   if (msg) notify(b.customer_id, { kind: 'booking', url: '/card#tavolo', title: msg[0], body: msg[1] }).catch(() => {});
 }
@@ -1176,11 +1197,11 @@ app.post('/api/staff/bookings/:id/call', requireRole('staff'), (req, res) => {
   if (!ACTIVE.includes(old.status)) return res.status(409).json({ error: 'La prenotazione non è più valida' });
   if (outcome === 'noanswer') {
     db.prepare(`UPDATE bookings SET call_attempts = call_attempts + 1, last_call_at = datetime('now') WHERE id = ?`).run(id);
-    logBooking(id, 'call', `non risponde (tentativo ${old.call_attempts + 1})`, req.staff.name);
+    logBooking(id, 'call', M('non risponde (tentativo {n})', { n: old.call_attempts + 1 }), req.staff.name);
   } else {
     db.prepare(`UPDATE bookings SET called_at = datetime('now'), last_call_at = datetime('now'),
                 status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END, updated_at = datetime('now') WHERE id = ?`).run(id);
-    logBooking(id, 'call', old.status === 'pending' ? 'confermata al telefono (era in attesa)' : 'confermata al telefono', req.staff.name);
+    logBooking(id, 'call', old.status === 'pending' ? M('confermata al telefono (era in attesa)') : M('confermata al telefono'), req.staff.name);
     if (old.status === 'pending') notifyBooking(bookingById(id), 'confirmed');
   }
   res.json(bookingView(bookingById(id)));
@@ -1205,7 +1226,7 @@ app.get('/api/staff/bookings/:id', requireRole('staff'), (req, res) => {
   const b = bookingById(Number(req.params.id));
   if (!b) return res.status(404).json({ error: 'Prenotazione non trovata' });
   const log = db.prepare('SELECT action, detail, by_name, created_at FROM booking_log WHERE booking_id = ? ORDER BY id').all(b.id);
-  res.json({ ...bookingView(b), log: log.map((l) => ({ action: l.action, detail: l.detail, by: l.by_name, at: l.created_at })) });
+  res.json({ ...bookingView(b), log: log.map((l) => ({ action: l.action, detail: render(l.detail, req.lang), by: l.by_name, at: l.created_at })) });
 });
 
 /** Dati di una prenotazione scritta dallo staff: anche qui il telefono è obbligatorio, serve per richiamare. */
@@ -1229,15 +1250,18 @@ app.post('/api/staff/bookings', requireRole('staff'), (req, res) => {
       INSERT INTO bookings (token, date, service_id, time, party, name, phone, email, notes, table_name, status, source)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staff')`)
       .run(generateToken(), v.date, v.serviceId, v.time, v.party, v.name, v.phone || null, v.email, v.notes, v.table, status);
-    logBooking(id, 'create', chk?.warning ? `oltre i limiti: ${chk.warning}` : null, req.staff.name);
+    logBooking(id, 'create', chk?.warning ? M('oltre i limiti: {w}', { w: { m: chk.warning } }) : null, req.staff.name);
     return { id };
   });
   if (r.error) return res.status(400).json({ error: r.error });
-  if (r.warning) return res.status(409).json({ error: `${r.warning}. Inserire lo stesso?`, needsConfirm: true });
+  if (r.warning) return res.status(409).json({ error: M('{w}. Inserire lo stesso?', { w: { m: r.warning } }), needsConfirm: true });
   res.status(201).json(bookingView(bookingById(r.id)));
 });
 
-const FIELD_LABELS = { date: 'data', service_id: 'servizio', time: 'ora', party: 'persone', name: 'nome', phone: 'telefono', email: 'email', notes: 'note', table_name: 'tavolo' };
+const FIELD_LABELS = {
+  date: M('data'), service_id: M('servizio'), time: M('ora'), party: M('persone'), name: M('nome'), phone: M('telefono'),
+  email: M('email'), notes: M('note'), table_name: M('tavolo'),
+};
 
 app.put('/api/staff/bookings/:id', requireRole('staff'), (req, res) => {
   const id = Number(req.params.id);
@@ -1264,13 +1288,13 @@ app.put('/api/staff/bookings/:id', requireRole('staff'), (req, res) => {
                 table_name = ?, updated_at = datetime('now') WHERE id = ?`)
       .run(next.date, next.service_id, next.time, next.party, next.name, next.phone, next.email, next.notes, next.table_name, id);
     const services = Object.fromEntries(allServices().map((s) => [s.id, s.name]));
-    const show = (k, val) => (k === 'service_id' ? services[val] : val) ?? '—';
+    const show = (k, val) => (k === 'service_id' ? (services[val] ? M('{s}', { s: C(services[val]) }) : null) : val) ?? '—';
     const detail = changed.map((k) => `${FIELD_LABELS[k]}: ${show(k, old[k])} → ${show(k, next[k])}`).join(', ');
-    logBooking(id, 'edit', warning ? `${detail} (oltre i limiti: ${warning})` : detail, req.staff.name);
+    logBooking(id, 'edit', warning ? `${detail} (${M('oltre i limiti: {w}', { w: { m: warning } })})` : detail, req.staff.name);
     return { id, notifyChange: moves && ['pending', 'confirmed'].includes(old.status) };
   });
   if (r.error) return res.status(r.status || 400).json({ error: r.error });
-  if (r.warning) return res.status(409).json({ error: `${r.warning}. Salvare lo stesso?`, needsConfirm: true });
+  if (r.warning) return res.status(409).json({ error: M('{w}. Salvare lo stesso?', { w: { m: r.warning } }), needsConfirm: true });
   const b = bookingById(id);
   if (r.notifyChange && b.status === 'confirmed') notifyBooking(b, 'changed');
   res.json(bookingView(b));
@@ -1294,12 +1318,12 @@ app.post('/api/staff/bookings/:id/status', requireRole('staff'), (req, res) => {
       warning = chk?.warning;
     }
     db.prepare(`UPDATE bookings SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(status, id);
-    const detail = [`${STATUS_LABELS[old.status]} → ${STATUS_LABELS[status]}`, reason, warning && `oltre i limiti: ${warning}`].filter(Boolean).join(' · ');
+    const detail = [`${STATUS_LABELS[old.status]} → ${STATUS_LABELS[status]}`, reason, warning && M('oltre i limiti: {w}', { w: { m: warning } })].filter(Boolean).join(' · ');
     logBooking(id, 'status', detail, req.staff.name);
     return { old };
   });
   if (r.error) return res.status(r.status || 400).json({ error: r.error });
-  if (r.warning) return res.status(409).json({ error: `${r.warning}. Rimetterla lo stesso?`, needsConfirm: true });
+  if (r.warning) return res.status(409).json({ error: M('{w}. Rimetterla lo stesso?', { w: { m: r.warning } }), needsConfirm: true });
   const b = bookingById(id);
   if (r.old.status !== status) {
     if (status === 'confirmed' && r.old.status === 'pending') notifyBooking(b, 'confirmed');
@@ -1418,8 +1442,12 @@ app.put('/api/admin/booking/tables/:id', requireRole('admin'), (req, res) => {
 
 // ---------------------------------------------------------------- statici
 
-// Il manuale d'uso: un solo testo, letto da /guida.
-app.get('/guida.md', (req, res) => res.type('text/markdown; charset=utf-8').sendFile(path.join(__dirname, 'docs/MANUALE.md')));
+// Il manuale d'uso, letto da /guida: docs/MANUALE.md in italiano, docs/MANUALE.<lingua>.md nelle altre lingue.
+app.get('/guida.md', (req, res) => {
+  const translated = req.lang !== 'it' && path.join(__dirname, `docs/MANUALE.${req.lang}.md`);
+  const file = translated && fs.existsSync(translated) ? translated : path.join(__dirname, 'docs/MANUALE.md');
+  res.type('text/markdown; charset=utf-8').set('Vary', 'x-lang, accept-language').sendFile(file);
+});
 app.get('/vendor/jsQR.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/jsqr/dist/jsQR.js')));
 app.use(express.static(path.join(__dirname, 'public'), {
   extensions: ['html'],

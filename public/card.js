@@ -1,4 +1,4 @@
-import { $, api, toast, fmtDate, loadConfig, registerSW, calendarButtons } from '/common.js';
+import { $, api, toast, fmtDate, loadConfig, registerSW, calendarButtons, t, tn, tm, locale, dayLabel, capitalize } from '/common.js';
 
 const token = localStorage.getItem('pw_token');
 let me = null;
@@ -7,7 +7,7 @@ registerSW();
 loadConfig();
 
 const REWARD_EMOJI = { welcome: '🎁', stamps: '☕', birthday: '🎂' };
-const euro = (cents) => (cents / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+const euro = (cents) => (cents / 100).toLocaleString(locale, { style: 'currency', currency: 'EUR' });
 
 function render(data) {
   const prev = me;
@@ -20,15 +20,15 @@ function render(data) {
   if (next) {
     const prevStep = [...data.catalog].reverse().find((i) => i.points <= data.points)?.points ?? 0;
     $('#bar').style.width = `${Math.max(4, ((data.points - prevStep) / (next.points - prevStep)) * 100)}%`;
-    $('#progress').textContent = `Ancora ${next.points - data.points} punti per ${next.emoji} ${next.title}`;
+    $('#progress').textContent = tn(next.points - data.points, 'Ancora 1 punto per {prize}', 'Ancora {n} punti per {prize}', { prize: `${next.emoji} ${t(next.title)}` });
   } else {
     $('#bar').style.width = '100%';
-    $('#progress').textContent = data.catalog.length ? 'Puoi scegliere qualsiasi premio! 🎉' : '';
+    $('#progress').textContent = data.catalog.length ? t('Puoi scegliere qualsiasi premio! 🎉') : '';
   }
 
   const per = data.pointsPerEuro;
-  $('#rules').textContent = `${per === 1 ? '1 punto' : `${String(per).replace('.', ',')} punti`} per ogni euro speso. Chiedi il premio al bancone quando vuoi.`
-    + (data.pointsExpiryMonths ? ` I punti restano tuoi finché passi a trovarci almeno una volta ogni ${data.pointsExpiryMonths} mesi.` : '');
+  $('#rules').textContent = tn(per, '1 punto per ogni euro speso.', '{n} punti per ogni euro speso.') + ' ' + t('Chiedi il premio al bancone quando vuoi.')
+    + (data.pointsExpiryMonths ? ' ' + tn(data.pointsExpiryMonths, 'I punti restano tuoi finché passi a trovarci almeno una volta al mese.', 'I punti restano tuoi finché passi a trovarci almeno una volta ogni {n} mesi.') : '');
   const cat = $('#catalog');
   cat.replaceChildren();
   for (const item of data.catalog) {
@@ -37,8 +37,9 @@ function render(data) {
     el.className = 'prize' + (ready ? ' ready' : '');
     el.innerHTML = '<div class="emoji"></div><div class="body"><strong></strong><div class="muted small"></div><div class="bar"><i></i></div></div>';
     el.querySelector('.emoji').textContent = item.emoji;
-    el.querySelector('strong').textContent = item.title;
-    el.querySelector('.muted').textContent = ready ? `${item.points} punti · disponibile, chiedilo al bancone!` : `${item.points} punti · ne mancano ${item.points - data.points}`;
+    el.querySelector('strong').textContent = t(item.title);
+    el.querySelector('.muted').textContent = tn(item.points, '1 punto', '{n} punti') + ' · '
+      + (ready ? t('disponibile, chiedilo al bancone!') : tn(item.points - data.points, 'ne manca 1', 'ne mancano {n}'));
     el.querySelector('.bar i').style.width = `${Math.min(100, (data.points / item.points) * 100)}%`;
     cat.append(el);
   }
@@ -50,8 +51,8 @@ function render(data) {
     const el = document.createElement('div');
     el.className = 'op' + (l.voided ? ' voided' : '');
     el.innerHTML = '<div><div></div><div class="muted small"></div></div><span class="pts"></span>';
-    el.firstChild.firstChild.textContent = l.kind === 'purchase' ? `Spesa ${euro(l.amountCents)}` : l.label || '';
-    el.querySelector('.muted').textContent = fmtDate(l.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }) + (l.voided ? ' · annullato' : '');
+    el.firstChild.firstChild.textContent = l.kind === 'purchase' ? t('Spesa {amount}', { amount: euro(l.amountCents) }) : tm(l.label || '');
+    el.querySelector('.muted').textContent = fmtDate(l.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }) + (l.voided ? ' · ' + t('annullato') : '');
     const pts = el.querySelector('.pts');
     pts.textContent = `${l.points > 0 ? '+' : ''}${l.points}`;
     if (l.points > 0) pts.classList.add('plus');
@@ -69,16 +70,16 @@ function render(data) {
     el.querySelector('.emoji').textContent = REWARD_EMOJI[r.kind] || '🎁';
     el.querySelector('strong').textContent = r.label;
     el.querySelector('span').textContent = r.expiresAt
-      ? `Mostra il QR al bancone · valido fino al ${fmtDate(r.expiresAt)}`
-      : 'Mostra il QR al bancone';
+      ? t('Mostra il QR al bancone · valido fino al {date}', { date: fmtDate(r.expiresAt) })
+      : t('Mostra il QR al bancone');
     rw.append(el);
   }
   const chip = $('#voucher-chip');
   chip.classList.toggle('hidden', !data.rewards.length);
   chip.innerHTML = '<span></span><span aria-hidden="true">←</span>';
   chip.firstChild.textContent = data.rewards.length === 1
-    ? `🎁 Hai un omaggio da usare: ${data.rewards[0].label}`
-    : `🎁 Hai ${data.rewards.length} omaggi da usare`;
+    ? t('🎁 Hai un omaggio da usare: {label}', { label: data.rewards[0].label })
+    : tn(data.rewards.length, '🎁 Hai 1 omaggio da usare', '🎁 Hai {n} omaggi da usare');
 
   renderInbox(data.inbox);
   renderBookings(data.bookings);
@@ -90,25 +91,25 @@ function render(data) {
   if (data.hasPassword) $('#saved-email').textContent = data.email;
   else if (!prev && data.email) $('#save-email').value = data.email;
   $('#newsOptIn').checked = data.newsOptIn;
-  $('#stats').textContent = `Con noi dal ${fmtDate(data.memberSince, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+  $('#stats').textContent = t('Con noi dal {date}', { date: fmtDate(data.memberSince, { day: 'numeric', month: 'long', year: 'numeric' }) });
 
   closeRemovedNews(data.removedNews);
 
   if (prev) {
-    if (data.rewards.length > prev.rewards.length) toast('🎉 Hai un nuovo omaggio!');
-    else if (data.rewards.length < prev.rewards.length) toast('Buon caffè! ☕');
-    else if (data.points > prev.points) toast(`+${data.points - prev.points} punti ✨`);
-    else if (data.points < prev.points) toast('Premio riscattato: buon appetito! 🎁');
+    if (data.rewards.length > prev.rewards.length) toast(t('🎉 Hai un nuovo omaggio!'));
+    else if (data.rewards.length < prev.rewards.length) toast(t('Buon caffè! ☕'));
+    else if (data.points > prev.points) toast(tn(data.points - prev.points, '+1 punto ✨', '+{n} punti ✨'));
+    else if (data.points < prev.points) toast(t('Premio riscattato: buon appetito! 🎁'));
     const confirmed = data.bookings.find((b) => b.status === 'confirmed' && prev.bookings?.some((p) => p.token === b.token && p.status === 'pending'));
-    if (confirmed) toast(`Prenotazione confermata per le ${confirmed.time} ✅`);
+    if (confirmed) toast(t('Prenotazione confermata per le {time} ✅', { time: confirmed.time }));
   }
 }
 
 const INBOX_EMOJI = { welcome: '👋', birthday: '🎂', unlocked: '✨', expiry: '⏳', expired: '⌛', gift: '🎁', news: '📣', booking: '📅' };
 
 const BOOKING_STATUS = {
-  pending: '⏳ In attesa di conferma', confirmed: '✅ Confermata', arrived: '🙂 Grazie della visita',
-  noshow: 'Non vi abbiamo visto', cancelled: 'Disdetta', rejected: '❌ Non disponibile',
+  pending: t('⏳ In attesa di conferma'), confirmed: t('✅ Confermata'), arrived: t('🙂 Grazie della visita'),
+  noshow: t('Non vi abbiamo visto'), cancelled: t('Disdetta'), rejected: t('❌ Non disponibile'),
 };
 
 function renderSpecials(list) {
@@ -117,10 +118,11 @@ function renderSpecials(list) {
     const row = document.createElement('a');
     row.className = 'special-mini';
     row.href = `/prenota?d=${sd.date}${sd.serviceId ? `&s=${sd.serviceId}` : ''}`;
-    row.innerHTML = '<span class="thumb">⭐</span><span class="txt"><strong></strong><span class="when"></span></span><span class="go">Prenota ›</span>';
+    row.innerHTML = '<span class="thumb">⭐</span><span class="txt"><strong></strong><span class="when"></span></span><span class="go"></span>';
+    row.querySelector('.go').textContent = t('Prenota ›');
     if (sd.photo) row.querySelector('.thumb').replaceChildren(Object.assign(document.createElement('img'), { src: sd.photo, alt: '', loading: 'lazy' }));
-    const day = new Date(sd.date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-    row.querySelector('.when').textContent = day + (sd.service ? ` · ${sd.service}` : '');
+    const day = dayLabel(sd.date, 'short');
+    row.querySelector('.when').textContent = day + (sd.service ? ` · ${t(sd.service)}` : '');
     row.querySelector('strong').textContent = sd.title;
     return row;
   }));
@@ -134,9 +136,9 @@ function renderBookings(list) {
     const el = document.createElement('div');
     el.className = 'op' + (['cancelled', 'rejected'].includes(b.status) ? ' voided' : '');
     el.innerHTML = '<div><strong></strong><div class="muted small"></div><div class="small"></div></div><div></div>';
-    const day = new Date(b.date + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-    el.querySelector('strong').textContent = `${day.charAt(0).toUpperCase() + day.slice(1)} alle ${b.time}`;
-    el.querySelector('.muted').textContent = `${b.service} · ${b.party === 1 ? '1 persona' : `${b.party} persone`}`;
+    const day = dayLabel(b.date);
+    el.querySelector('strong').textContent = capitalize(t('{day} alle {time}', { day, time: b.time }));
+    el.querySelector('.muted').textContent = `${t(b.service)} · ${tn(b.party, '1 persona', '{n} persone')}`;
     el.querySelector('.small:not(.muted)').textContent = BOOKING_STATUS[b.status] || b.status;
     if (b.canCancel) {
       // Pulsanti in riga sotto la prenotazione: sul telefono non c'è spazio di fianco.
@@ -145,12 +147,12 @@ function renderBookings(list) {
       el.lastChild.append(...calendarButtons(b, me.businessName));
       const c = document.createElement('button');
       c.className = 'btn ghost small';
-      c.textContent = 'Disdici';
+      c.textContent = t('Disdici');
       c.onclick = async () => {
-        if (!confirm(`Disdire la prenotazione di ${day} alle ${b.time}?`)) return;
+        if (!confirm(t('Disdire la prenotazione di {day} alle {time}?', { day, time: b.time }))) return;
         try {
           await api(`/api/booking/${b.token}/cancel`, { method: 'POST' });
-          toast('Prenotazione disdetta. Grazie di averci avvisato!');
+          toast(t('Prenotazione disdetta. Grazie di averci avvisato!'));
           refresh();
         } catch (err) { toast(err.message); }
       };
@@ -178,9 +180,9 @@ function renderInbox(items) {
     el.querySelector('.emoji').textContent = INBOX_EMOJI[m.kind] || '🔔';
     el.querySelector('strong').textContent = m.title;
     el.querySelector('p').textContent = m.body;
-    el.querySelector('.muted').textContent = (m.kind === 'news' ? 'Novità · ' : '') + fmtDate(m.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    el.querySelector('.muted').textContent = (m.kind === 'news' ? t('Novità') + ' · ' : '') + fmtDate(m.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     const btn = el.querySelector('button');
-    btn.textContent = m.read ? 'Segna da leggere' : '✓ Segna come letta';
+    btn.textContent = m.read ? t('Segna da leggere') : t('✓ Segna come letta');
     btn.onclick = () => markRead([m.id], !m.read);
     // Novità con un link (es. una giornata speciale da prenotare).
     if (m.url) {
@@ -188,7 +190,7 @@ function renderInbox(items) {
       a.className = 'btn secondary small';
       a.style.marginTop = '8px';
       a.href = m.url;
-      a.textContent = m.url.startsWith('/prenota') ? '📅 Prenota questa giornata' : 'Apri';
+      a.textContent = m.url.startsWith('/prenota') ? t('📅 Prenota questa giornata') : t('Apri');
       a.onclick = () => markRead([m.id], true);
       el.querySelector('.body').append(a);
     }
@@ -201,7 +203,7 @@ async function markRead(ids, read = true) {
     const body = ids === 'all' ? { all: true } : { ids, read };
     const { inbox } = await api('/api/me/inbox/read', { token, method: 'POST', body });
     renderInbox(inbox);
-  } catch { toast('Non riesco a salvare, riprova'); }
+  } catch { toast(t('Non riesco a salvare, riprova')); }
 }
 $('#read-all').addEventListener('click', () => markRead('all'));
 
@@ -299,21 +301,21 @@ function setNotifState(state) {
   btn.classList.remove('hidden');
   btn.disabled = false;
   if (state === 'on') {
-    $('#notif-text').textContent = '✅ Notifiche attive. Ti scriviamo solo per premi, compleanno e novità belle.';
-    btn.textContent = 'Prova una notifica';
+    $('#notif-text').textContent = t('✅ Notifiche attive. Ti scriviamo solo per premi, compleanno e novità belle.');
+    btn.textContent = t('Prova una notifica');
     btn.className = 'btn ghost';
-    btn.onclick = () => api('/api/me/test-push', { token, method: 'POST' }).then(() => toast('Inviata!'));
+    btn.onclick = () => api('/api/me/test-push', { token, method: 'POST' }).then(() => toast(t('Inviata!')));
   } else if (state === 'denied') {
-    $('#notif-text').textContent = 'Le notifiche sono bloccate nelle impostazioni del browser. Puoi riattivarle da lì quando vuoi.';
+    $('#notif-text').textContent = t('Le notifiche sono bloccate nelle impostazioni del browser. Puoi riattivarle da lì quando vuoi.');
     btn.classList.add('hidden');
   } else if (state === 'ios') {
     $('#ios-hint').classList.remove('hidden');
     btn.classList.add('hidden');
   } else if (state === 'unsupported') {
-    $('#notif-text').textContent = 'Questo browser non supporta le notifiche. Niente paura: la tessera funziona lo stesso!';
+    $('#notif-text').textContent = t('Questo browser non supporta le notifiche. Niente paura: la tessera funziona lo stesso!');
     btn.classList.add('hidden');
   } else {
-    btn.textContent = 'Attiva le notifiche';
+    btn.textContent = t('Attiva le notifiche');
     btn.className = 'btn';
     btn.onclick = enablePush;
   }
@@ -331,10 +333,10 @@ async function enablePush() {
       || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) }));
     await api('/api/me/push', { token, method: 'POST', body: sub.toJSON() });
     setNotifState('on');
-    toast('Notifiche attive 🔔');
+    toast(t('Notifiche attive 🔔'));
   } catch (err) {
     console.error(err);
-    toast('Non siamo riusciti ad attivare le notifiche');
+    toast(t('Non siamo riusciti ad attivare le notifiche'));
     setNotifState('off');
   }
 }
@@ -380,7 +382,7 @@ $('#save-form').addEventListener('submit', async (e) => {
   try {
     await api('/api/me/credentials', { token, method: 'POST', body: { email: $('#save-email').value, password: $('#save-password').value } });
     $('#save-password').value = '';
-    toast('Tessera salvata 🔒');
+    toast(t('Tessera salvata 🔒'));
     await refresh();
   } catch (err) { $('#save-err').textContent = err.message; }
   btn.disabled = false;
@@ -390,14 +392,14 @@ $('#save-form').addEventListener('submit', async (e) => {
 
 $('#newsOptIn').addEventListener('change', async (e) => {
   await api('/api/me/prefs', { token, method: 'POST', body: { newsOptIn: e.target.checked } });
-  toast(e.target.checked ? 'Ti terremo aggiornato 🙂' : 'Niente novità, solo omaggi e compleanno');
+  toast(e.target.checked ? t('Ti terremo aggiornato 🙂') : t('Niente novità, solo omaggi e compleanno'));
 });
 
 // Esci: la tessera resta valida, solo questo telefono la dimentica (e smette di ricevere le notifiche).
 $('#logout').addEventListener('click', async () => {
   const msg = me?.hasPassword
-    ? `Vuoi uscire dalla tessera su questo telefono? La ritrovi con ${me.email} e la tua password.`
-    : 'Vuoi uscire dalla tessera su questo telefono?\n\nAttenzione: non hai impostato email e password, quindi poi non potrai ritrovarla da solo. Ti conviene prima salvarla qui sopra.';
+    ? t('Vuoi uscire dalla tessera su questo telefono? La ritrovi con {email} e la tua password.', { email: me.email })
+    : t('Vuoi uscire dalla tessera su questo telefono?') + '\n\n' + t('Attenzione: non hai impostato email e password, quindi poi non potrai ritrovarla da solo. Ti conviene prima salvarla qui sopra.');
   if (!confirm(msg)) return;
   const sub = await navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()).catch(() => null);
   if (sub) {
@@ -410,7 +412,7 @@ $('#logout').addEventListener('click', async () => {
 });
 
 $('#delete').addEventListener('click', async () => {
-  if (!confirm('Vuoi davvero cancellare la tessera? Punti e omaggi andranno persi.')) return;
+  if (!confirm(t('Vuoi davvero cancellare la tessera? Punti e omaggi andranno persi.'))) return;
   await api('/api/me', { token, method: 'DELETE' });
   const sub = await navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()).catch(() => null);
   await sub?.unsubscribe().catch(() => {});

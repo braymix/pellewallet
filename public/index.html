@@ -16,7 +16,7 @@
 </head>
 <body>
 <main>
-  <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz>Al Pellegrino</span></div>
+  <div class="brand"><img src="/icons/icon.svg" alt=""><span data-biz>Al Pellegrino</span><div data-lang></div></div>
 
   <h1>Il primo caffè<br>lo offriamo noi ☕</h1>
   <p class="muted">Crea la tua tessera digitale in 20 secondi: ogni euro speso al bar e al ristorante diventa punti per caffè, colazioni, dolci e sconti,
@@ -51,12 +51,12 @@
   <p class="center small">Hai cambiato telefono? <a href="/recover">Recupera la tessera</a></p>
 </main>
 <script type="module">
-  import { $, api, loadConfig, registerSW } from '/common.js';
+  import { $, api, loadConfig, registerSW, t, locale } from '/common.js';
 
   registerSW();
   loadConfig();
 
-  const months = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+  const months = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2024, i, 1)).toLocaleDateString(locale, { month: 'long', timeZone: 'UTC' }));
   for (let d = 1; d <= 31; d++) $('#birthDay').add(new Option(d, d));
   months.forEach((m, i) => $('#birthMonth').add(new Option(m, i + 1)));
 
@@ -65,12 +65,12 @@
     const btn = e.submitter;
     $('#err').textContent = '';
     const day = $('#birthDay').value, month = $('#birthMonth').value;
-    if (!$('#name').value.trim()) return ($('#err').textContent = 'Scrivi il tuo nome 🙂');
-    if (!!day !== !!month) return ($('#err').textContent = 'Del compleanno servono sia giorno che mese');
+    if (!$('#name').value.trim()) return ($('#err').textContent = t('Scrivi il tuo nome 🙂'));
+    if (!!day !== !!month) return ($('#err').textContent = t('Del compleanno servono sia giorno che mese'));
     const password = $('#password').value;
-    if (password && !$('#email').value.trim()) return ($('#err').textContent = "Per usare la password serve anche l'email");
-    if (password && password.length < 6) return ($('#err').textContent = 'La password deve avere almeno 6 caratteri');
-    if (!$('#privacy').checked) return ($('#err').textContent = "Serve la spunta sull'informativa privacy");
+    if (password && !$('#email').value.trim()) return ($('#err').textContent = t("Per usare la password serve anche l'email"));
+    if (password && password.length < 6) return ($('#err').textContent = t('La password deve avere almeno {n} caratteri', { n: 6 }));
+    if (!$('#privacy').checked) return ($('#err').textContent = t("Serve la spunta sull'informativa privacy"));
     btn.disabled = true;
     try {
       const { token } = await api('/api/signup', { method: 'POST', body: {

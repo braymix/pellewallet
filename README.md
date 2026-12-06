@@ -121,6 +121,21 @@ docker run --rm -v pellewallet_data:/data -v /tmp/restore.db:/r.db alpine \
 docker compose start pellewallet && rm /tmp/restore.db
 ```
 
+## Lingue
+
+Tutte le pagine, i messaggi d'errore, le notifiche, il file del calendario e il manuale sono in italiano,
+inglese, spagnolo, francese, tedesco, olandese, russo e serbo (alfabeto latino). La lingua si sceglie dal menu
+con la bandierina; all'inizio si usa quella del telefono. Le notifiche arrivano nella lingua di ogni cliente
+e di ogni telefono dello staff.
+
+- Le frasi italiane del codice sono le chiavi: `t('Prenota un tavolo')`. I dizionari sono in `public/i18n/<lingua>.json`.
+- Le frasi scritte nell'HTML si traducono da sole (`public/i18n-core.js`).
+- I testi scritti dai proprietari (nomi dei piatti, novità, giornate speciali) restano come sono. Si traducono
+  solo i nomi di partenza, se non li cambiate (Pranzo, Cena, i premi, le sezioni del menù).
+- Il manuale tradotto è in `docs/MANUALE.<lingua>.md`.
+- Dopo aver cambiato o aggiunto frasi, `node scripts/i18n.mjs` elenca cosa manca o non torna in ogni dizionario.
+  Con `--prune` toglie le frasi che il codice non usa più.
+
 ## Note
 
 - **Sicurezza**: il QR della tessera è firmato e vale 90 secondi (la pagina lo rinnova ogni 30), quindi uno

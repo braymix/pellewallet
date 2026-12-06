@@ -1,4 +1,4 @@
-import { $, api, toast, parseDbDate, loadConfig, registerSW } from '/common.js';
+import { $, api, toast, parseDbDate, loadConfig, registerSW, t, tn, tm, locale, dayLabel, capitalize } from '/common.js';
 
 // Libro delle prenotazioni per lo staff. Gli ultimi giorni scaricati restano sul telefono,
 // così il libro si consulta anche senza rete (in sola lettura).
@@ -7,21 +7,21 @@ registerSW();
 
 const CACHE_KEY = 'libro_cache';
 const STATUS = {
-  pending: { label: 'Da confermare', cls: 'st-pending' },
-  confirmed: { label: 'Confermata', cls: 'st-confirmed' },
-  arrived: { label: 'Arrivati', cls: 'st-arrived' },
-  noshow: { label: 'Non venuti', cls: 'st-noshow' },
-  cancelled: { label: 'Disdetta', cls: 'st-off' },
-  rejected: { label: 'Rifiutata', cls: 'st-off' },
+  pending: { label: t('Da confermare'), cls: 'st-pending' },
+  confirmed: { label: t('Confermata'), cls: 'st-confirmed' },
+  arrived: { label: t('Arrivati'), cls: 'st-arrived' },
+  noshow: { label: t('Non venuti'), cls: 'st-noshow' },
+  cancelled: { label: t('Disdetta'), cls: 'st-off' },
+  rejected: { label: t('Rifiutata'), cls: 'st-off' },
 };
 // Azioni proposte per ogni stato, nell'ordine in cui servono di più.
 const ACTIONS = {
-  pending: [['confirmed', '✓ Conferma'], ['rejected', '✕ Rifiuta']],
-  confirmed: [['arrived', '✓ Arrivati'], ['noshow', 'Non venuti'], ['cancelled', 'Disdici'], ['pending', 'Rimetti in attesa']],
-  arrived: [['confirmed', 'Annulla arrivo']],
-  noshow: [['arrived', 'Sono arrivati'], ['confirmed', 'Rimetti confermata']],
-  cancelled: [['confirmed', 'Rimetti confermata']],
-  rejected: [['confirmed', 'Conferma lo stesso']],
+  pending: [['confirmed', t('✓ Conferma')], ['rejected', t('✕ Rifiuta')]],
+  confirmed: [['arrived', t('✓ Arrivati')], ['noshow', t('Non venuti')], ['cancelled', t('Disdici')], ['pending', t('Rimetti in attesa')]],
+  arrived: [['confirmed', t('Annulla arrivo')]],
+  noshow: [['arrived', t('Sono arrivati')], ['confirmed', t('Rimetti confermata')]],
+  cancelled: [['confirmed', t('Rimetti confermata')]],
+  rejected: [['confirmed', t('Conferma lo stesso')]],
 };
 const ACTIVE = ['pending', 'confirmed', 'arrived'];
 
@@ -32,8 +32,12 @@ function addDays(date, n) {
   return d.toISOString().slice(0, 10);
 }
 const dayName = (date, opts = { weekday: 'long', day: 'numeric', month: 'long' }) =>
-  new Date(date + 'T12:00:00Z').toLocaleDateString('it-IT', { ...opts, timeZone: 'UTC' });
-const persons = (n) => (n === 1 ? '1 persona' : `${n} persone`);
+  new Date(date + 'T12:00:00Z').toLocaleDateString(locale, { ...opts, timeZone: 'UTC' });
+const persons = (n) => tn(n, '1 persona', '{n} persone');
+// Nomi dei giorni da lunedì (il 1° gennaio 2024 era lunedì).
+$('#lcal-head').replaceChildren(...Array.from({ length: 7 }, (_, i) => Object.assign(document.createElement('span'), {
+  textContent: new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' }),
+})));
 
 function loadCache() {
   try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || null; } catch { return null; }
@@ -63,7 +67,7 @@ async function init() {
     $('#login').classList.remove('hidden');
     return $('#pin').focus();
   }
-  if (sess?.staffName) $('#who').textContent = `Prenotazioni · ${sess.staffName}`;
+  if (sess?.staffName) $('#who').textContent = `${t('Prenotazioni')} · ${t(sess.staffName)}`;
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   $('#add').classList.remove('hidden');
@@ -156,8 +160,8 @@ function render() {
   off.classList.toggle('hidden', state.online);
   if (!state.online) {
     off.textContent = data
-      ? `📴 Sei senza rete: dati aggiornati alle ${new Date(data.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}. Le modifiche si fanno quando torna la connessione.`
-      : '📴 Sei senza rete e questi giorni non sono salvati sul telefono.';
+      ? t('📴 Sei senza rete: dati aggiornati alle {time}. Le modifiche si fanno quando torna la connessione.', { time: new Date(data.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) })
+      : t('📴 Sei senza rete e questi giorni non sono salvati sul telefono.');
   }
   renderTodo();
   if (view === 'calendario') renderCalendar();
@@ -167,20 +171,21 @@ function render() {
 // Lettere per distinguere i servizi nelle caselle del calendario (P pranzo, C cena…).
 function shortNames() {
   const out = {};
+  const name = (s) => t(s.name);
   for (const s of state.services) {
     let n = 1;
-    while (n < s.name.length && state.services.some((o) => o !== s && o.name.slice(0, n).toUpperCase() === s.name.slice(0, n).toUpperCase())) n++;
-    out[s.id] = s.name.slice(0, n).toUpperCase();
+    while (n < name(s).length && state.services.some((o) => o !== s && name(o).slice(0, n).toUpperCase() === name(s).slice(0, n).toUpperCase())) n++;
+    out[s.id] = name(s).slice(0, n).toUpperCase();
   }
   return out;
 }
 
 function renderCalendar() {
   const [y, m] = month.split('-').map(Number);
-  const label = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  $('#m-label').textContent = label.charAt(0).toUpperCase() + label.slice(1);
+  const label = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  $('#m-label').textContent = capitalize(label);
   const short = shortNames();
-  const t = localDate();
+  const todayDate = localDate();
   const grid = $('#lcal');
   grid.replaceChildren();
   const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7; // lunedì per primo
@@ -190,8 +195,8 @@ function renderCalendar() {
     const data = state.days[date];
     const cell = el('button', 'lc');
     cell.type = 'button';
-    cell.classList.toggle('today', date === t);
-    cell.classList.toggle('past', date < t);
+    cell.classList.toggle('today', date === todayDate);
+    cell.classList.toggle('past', date < todayDate);
     cell.append(el('span', 'n', String(n)));
     if (data) {
       if (!data.services.some((s) => s.open)) cell.classList.add('closed');
@@ -208,21 +213,20 @@ function renderCalendar() {
     cell.onclick = () => goDay(date);
     grid.append(cell);
   }
-  const names = state.services.filter((s) => s.active).map((s) => `${short[s.id]} ${s.name.toLowerCase()}`).join(' · ');
+  const names = state.services.filter((s) => s.active).map((s) => `${short[s.id]} ${t(s.name).toLowerCase()}`).join(' · ');
   $('#lcal-legend').innerHTML = '';
   $('#lcal-legend').append(
-    el('span', '', `${names} (coperti)`),
-    el('span', 'lg busy', 'quasi pieno'), el('span', 'lg full', 'pieno'),
-    el('span', 'lg pendlg', 'da confermare'), el('span', '', '★ speciale'),
+    el('span', '', t('{names} (coperti)', { names })),
+    el('span', 'lg busy', t('quasi pieno')), el('span', 'lg full', t('pieno')),
+    el('span', 'lg pendlg', t('da confermare')), el('span', '', t('★ speciale')),
   );
 }
 
 function renderDay() {
-  const t = localDate();
-  const rel = day === t ? 'Oggi · ' : day === addDays(t, 1) ? 'Domani · ' : day === addDays(t, -1) ? 'Ieri · ' : '';
-  const label = rel + dayName(day);
-  $('#day-label').textContent = label.charAt(0).toUpperCase() + label.slice(1);
-  $('#print-title').textContent = `Prenotazioni di ${dayName(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`;
+  const td = localDate();
+  const rel = day === td ? t('Oggi') + ' · ' : day === addDays(td, 1) ? t('Domani') + ' · ' : day === addDays(td, -1) ? t('Ieri') + ' · ' : '';
+  $('#day-label').textContent = capitalize(rel + dayName(day));
+  $('#print-title').textContent = t('Prenotazioni di {day}', { day: dayName(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) });
   $('#day-pick').value = day;
 
   const data = state.days[day];
@@ -230,10 +234,10 @@ function renderDay() {
   box.replaceChildren();
   $('#day-special').replaceChildren(...(data?.specials ?? []).map((x) => {
     const svc = state.services.find((s) => s.id === x.serviceId)?.name;
-    return el('div', 'special-banner', `⭐ ${x.title}${svc ? ` · ${svc}` : ''}`);
+    return el('div', 'special-banner', `⭐ ${x.title}${svc ? ` · ${t(svc)}` : ''}`);
   }));
   if (!data) return;
-  if (!data.services.length) box.innerHTML = '<p class="muted center">Nessun servizio configurato: chiedi ai proprietari.</p>';
+  if (!data.services.length) box.append(el('p', 'muted center', t('Nessun servizio configurato: chiedi ai proprietari.')));
   for (const s of data.services) {
     const list = data.bookings.filter((b) => b.serviceId === s.id);
     const act = active(list);
@@ -244,12 +248,12 @@ function renderDay() {
     const panel = el('section', 'panel svc');
     panel.innerHTML = `<div class="svc-head"><h2></h2><span class="svc-num"></span><button class="btn ghost small no-print">＋</button></div>
       <div class="bar cover-bar"><i></i><i class="wait"></i></div><p class="muted small" style="margin:0"></p><div class="list"></div>`;
-    panel.querySelector('h2').textContent = s.name;
-    panel.querySelector('.svc-num').textContent = s.open ? `${confirmed + waiting} / ${s.capacity} coperti` : 'Chiuso';
+    panel.querySelector('h2').textContent = t(s.name);
+    panel.querySelector('.svc-num').textContent = s.open ? t('{n} / {cap} coperti', { n: confirmed + waiting, cap: s.capacity }) : t('Chiuso');
     panel.querySelector('button').onclick = () => openSheet(null, { serviceId: s.id });
     panel.querySelector('p').textContent = s.open
-      ? [act.length > 0 && (act.length === 1 ? '1 tavolo' : `${act.length} tavoli`), waiting && `${waiting} coperti da confermare`, s.note].filter(Boolean).join(' · ')
-      : `${s.note ?? ''}${list.length ? ' Ci sono prenotazioni anche se è chiuso!' : ''}`;
+      ? [act.length > 0 && tn(act.length, '1 tavolo', '{n} tavoli'), waiting && tn(waiting, '1 coperto da confermare', '{n} coperti da confermare'), s.note].filter(Boolean).join(' · ')
+      : `${s.note ?? ''}${list.length ? ' ' + t('Ci sono prenotazioni anche se è chiuso!') : ''}`;
     const cap = Math.max(s.capacity, confirmed + waiting, 1);
     const [barOk, barWait] = panel.querySelectorAll('.cover-bar i');
     barOk.style.width = `${(confirmed / cap) * 100}%`;
@@ -257,21 +261,21 @@ function renderDay() {
     panel.querySelector('.cover-bar').classList.toggle('over', confirmed + waiting > s.capacity);
 
     const lb = panel.querySelector('.list');
-    if (!act.length) lb.append(el('p', 'muted small', 'Nessuna prenotazione.'));
+    if (!act.length) lb.append(el('p', 'muted small', t('Nessuna prenotazione.')));
     // Un blocco per orario: a sinistra l'ora e le persone, a destra un riquadro per tavolo.
     for (const time of [...new Set(act.map((b) => b.time))].sort()) {
       const at = act.filter((b) => b.time === time);
       const row = el('div', 'slot-row');
-      const tm = el('div', 'slot-time', time);
-      tm.append(el('small', '', `${covers(at)} pers.`));
+      const st = el('div', 'slot-time', time);
+      st.append(el('small', '', t('{n} pers.', { n: covers(at) })));
       const tiles = el('div', 'tiles');
       tiles.append(...at.map(tile));
-      row.append(tm, tiles);
+      row.append(st, tiles);
       lb.append(row);
     }
     if (inactive.length) {
       const det = el('details', 'no-print');
-      det.append(el('summary', 'muted small', `Disdette, rifiutate e non venuti (${inactive.length})`));
+      det.append(el('summary', 'muted small', t('Disdette, rifiutate e non venuti ({n})', { n: inactive.length })));
       const tiles = el('div', 'tiles');
       tiles.style.marginTop = '8px';
       tiles.append(...inactive.map(tile));
@@ -284,23 +288,23 @@ function renderDay() {
 
 // Un tavolo prenotato: nome, persone, tavolo; il colore dice lo stato. Si tocca per aprirlo.
 function tile(b) {
-  const t = el('div', `tile tile-${b.status}`);
+  const box = el('div', `tile tile-${b.status}`);
   const top = el('div', 'tile-top');
   top.append(el('span', 'tile-name', b.name), el('span', 'tile-pax', `👥 ${b.party}`));
-  t.append(top);
-  const meta = [b.table && `🪑 ${b.table}`, b.source === 'online' && '🌐 online', b.status !== 'confirmed' && STATUS[b.status].label].filter(Boolean);
-  if (meta.length) t.append(el('div', 'tile-meta', meta.join(' · ')));
-  if (b.notes) t.append(el('div', 'tile-note', `📝 ${b.notes}`));
-  t.onclick = () => openSheet(b);
+  box.append(top);
+  const meta = [b.table && `🪑 ${b.table}`, b.source === 'online' && `🌐 ${t('online')}`, b.status !== 'confirmed' && STATUS[b.status].label].filter(Boolean);
+  if (meta.length) box.append(el('div', 'tile-meta', meta.join(' · ')));
+  if (b.notes) box.append(el('div', 'tile-note', `📝 ${b.notes}`));
+  box.onclick = () => openSheet(b);
   if (b.status === 'confirmed' && b.date <= localDate()) {
     const ok = el('button', 'tile-ok no-print', '✓');
     ok.type = 'button';
-    ok.title = 'Sono arrivati';
-    ok.setAttribute('aria-label', `${b.name}: sono arrivati`);
+    ok.title = t('Sono arrivati');
+    ok.setAttribute('aria-label', t('{name}: sono arrivati', { name: b.name }));
     ok.onclick = (e) => { e.stopPropagation(); setStatus(b, 'arrived', ok); };
-    t.append(ok);
+    box.append(ok);
   }
-  return t;
+  return box;
 }
 
 function renderTodo() {
@@ -331,13 +335,13 @@ function bookingRow(b, { showDate = false } = {}) {
   const meta = el.querySelector('.meta');
   const svc = state.services.find((s) => s.id === b.serviceId)?.name;
   const bits = [
-    showDate && `📅 ${dayName(b.date, { weekday: 'short', day: 'numeric', month: 'short' })}${svc ? ' · ' + svc : ''}`,
+    showDate && `📅 ${dayName(b.date, { weekday: 'short', day: 'numeric', month: 'short' })}${svc ? ' · ' + t(svc) : ''}`,
     `👥 ${persons(b.party)}`,
     b.table && `🪑 ${b.table}`,
-    b.source === 'online' && '🌐 online',
-    b.calledAt && '☎️ confermata al telefono',
+    b.source === 'online' && `🌐 ${t('online')}`,
+    b.calledAt && t('☎️ confermata al telefono'),
   ].filter(Boolean);
-  for (const t of bits) meta.append(Object.assign(document.createElement('span'), { textContent: t }));
+  for (const bit of bits) meta.append(Object.assign(document.createElement('span'), { textContent: bit }));
   if (b.phone) {
     const a = document.createElement('a');
     a.href = `tel:${b.phone.replace(/\s/g, '')}`;
@@ -356,7 +360,7 @@ function bookingRow(b, { showDate = false } = {}) {
   // Azioni rapide: conferma/rifiuta le richieste, segna gli arrivi del giorno.
   const acts = el.querySelector('.acts');
   const quick = b.status === 'pending' ? ACTIONS.pending
-    : b.status === 'confirmed' && b.date <= localDate() ? [['arrived', '✓ Arrivati']] : [];
+    : b.status === 'confirmed' && b.date <= localDate() ? [['arrived', t('✓ Arrivati')]] : [];
   for (const [to, label] of quick) {
     const btn = document.createElement('button');
     btn.className = to === 'rejected' ? 'btn danger small' : 'btn small';
@@ -376,7 +380,8 @@ function renderCalls() {
   $('#call-box').classList.toggle('hidden', !list.length);
   if (!list.length) return;
   const days = state.callDaysBefore;
-  $('#call-hint').textContent = `Prenotazioni online da oggi ai prossimi ${days === 1 ? 'giorno' : `${days} giorni`}: chiamale per confermare. Escono dalla lista quando le confermate.`;
+  $('#call-hint').textContent = tn(days, 'Prenotazioni online di oggi e domani: chiamale per confermare.', 'Prenotazioni online da oggi ai prossimi {n} giorni: chiamale per confermare.')
+    + ' ' + t('Escono dalla lista quando le confermate.');
   $('#call').replaceChildren(...list.map((b) => {
     const el = bookingRow(b, { showDate: true });
     const acts = el.querySelector('.acts');
@@ -388,13 +393,13 @@ function renderCalls() {
       btn.onclick = () => fn(btn);
       acts.append(btn);
     };
-    mk('✓ Ha confermato', 'btn small', (btn) => callOutcome(b, 'confirmed', btn));
-    mk('Non risponde', 'btn ghost small', (btn) => callOutcome(b, 'noanswer', btn));
-    mk('Disdice', 'btn danger small', (btn) => setStatus(b, 'cancelled', btn));
+    mk(t('✓ Ha confermato'), 'btn small', (btn) => callOutcome(b, 'confirmed', btn));
+    mk(t('Non risponde'), 'btn ghost small', (btn) => callOutcome(b, 'noanswer', btn));
+    mk(t('Disdice'), 'btn danger small', (btn) => setStatus(b, 'cancelled', btn));
     if (b.callAttempts) {
-      const t = parseDbDate(b.lastCallAt).toLocaleString('it-IT', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      const last = parseDbDate(b.lastCallAt).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
       el.querySelector('.meta').append(Object.assign(document.createElement('span'), {
-        textContent: `🔁 non ha risposto ${b.callAttempts === 1 ? '1 volta' : `${b.callAttempts} volte`} (ultima ${t})`,
+        textContent: tn(b.callAttempts, '🔁 non ha risposto 1 volta (ultima {last})', '🔁 non ha risposto {n} volte (ultima {last})', { last }),
       }));
     }
     return el;
@@ -402,11 +407,11 @@ function renderCalls() {
 }
 
 async function callOutcome(b, outcome, button) {
-  if (!state.online) return toast('Senza rete non si può modificare');
+  if (!state.online) return toast(t('Senza rete non si può modificare'));
   button.disabled = true;
   try {
     await api(`/api/staff/bookings/${b.id}/call`, { method: 'POST', body: { outcome } });
-    toast(outcome === 'confirmed' ? `${b.name}: confermata ✓` : `${b.name}: riproviamo più tardi`);
+    toast(outcome === 'confirmed' ? t('{name}: confermata ✓', { name: b.name }) : t('{name}: riproviamo più tardi', { name: b.name }));
     await load();
   } catch (err) {
     toast(err.message);
@@ -416,15 +421,16 @@ async function callOutcome(b, outcome, button) {
 
 $('#call-copy').onclick = async () => {
   const text = state.toCall.map((b) => `${when(b)} · ${b.name} (${b.party}) · ${b.phone}`).join('\n');
-  try { await navigator.clipboard.writeText(text); toast('Elenco copiato'); }
-  catch { prompt('Elenco da chiamare:', text); }
+  try { await navigator.clipboard.writeText(text); toast(t('Elenco copiato')); }
+  catch { prompt(t('Elenco da chiamare:'), text); }
 };
 
 async function setStatus(b, status, button, force = false) {
-  if (!state.online) return toast('Senza rete non si può modificare');
+  if (!state.online) return toast(t('Senza rete non si può modificare'));
   let reason = '';
   if (!force && ['rejected', 'cancelled'].includes(status)) {
-    const r = prompt(`${status === 'rejected' ? 'Rifiutare' : 'Disdire'} la prenotazione di ${b.name}?\n\nMotivo (facoltativo${b.customerId ? ', lo legge il cliente' : ''}):`, '');
+    const q = status === 'rejected' ? t('Rifiutare la prenotazione di {name}?', { name: b.name }) : t('Disdire la prenotazione di {name}?', { name: b.name });
+    const r = prompt(`${q}\n\n${b.customerId ? t('Motivo (facoltativo, lo legge il cliente):') : t('Motivo (facoltativo):')}`, '');
     if (r === null) return;
     reason = r;
   }
@@ -455,8 +461,8 @@ async function search() {
     const rows = await api(`/api/staff/bookings/search?q=${encodeURIComponent(q)}`);
     const box = $('#search');
     box.replaceChildren(...rows.map((b) => bookingRow(b, { showDate: true })));
-    if (!rows.length) box.innerHTML = '<p class="muted">Nessuna prenotazione trovata (ultimi 90 giorni e future).</p>';
-  } catch (err) { toast(state.online ? err.message : 'Senza rete la ricerca non funziona'); }
+    if (!rows.length) box.append(el('p', 'muted', t('Nessuna prenotazione trovata (ultimi 90 giorni e future).')));
+  } catch (err) { toast(state.online ? err.message : t('Senza rete la ricerca non funziona')); }
 }
 
 // ---------------------------------------------------------------- scheda nuova/modifica
@@ -473,11 +479,11 @@ function fillServices(selected) {
   const date = f('date').value;
   const list = servicesFor(date);
   const sel = f('service');
-  sel.replaceChildren(...list.map((s) => new Option(s.open === false ? `${s.name} (chiuso)` : s.name, s.id)));
+  sel.replaceChildren(...list.map((s) => new Option(s.open === false ? t('{service} (chiuso)', { service: t(s.name) }) : t(s.name), s.id)));
   // Un servizio disattivato può restare su una vecchia prenotazione.
   if (selected && !list.some((s) => s.id === selected)) {
     const s = state.services.find((x) => x.id === selected);
-    sel.add(new Option(s?.name ?? 'Servizio', selected));
+    sel.add(new Option(s?.name ? t(s.name) : t('Servizio'), selected));
   }
   if (selected) sel.value = selected;
   fillSlots();
@@ -488,23 +494,23 @@ function fillSlots() {
     ?? state.services.find((s) => s.id === Number(f('service').value));
   const box = f('slots');
   box.replaceChildren();
-  for (const t of svc?.times ?? []) {
+  for (const time of svc?.times ?? []) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = t;
-    b.classList.toggle('on', f('time').value === t);
-    b.onclick = () => { f('time').value = t; fillSlots(); };
+    b.textContent = time;
+    b.classList.toggle('on', f('time').value === time);
+    b.onclick = () => { f('time').value = time; fillSlots(); };
     box.append(b);
   }
 }
 
 function openSheet(b, defaults = {}) {
   editing = b;
-  if (!state.online && !b) return toast('Senza rete non si possono aggiungere prenotazioni');
+  if (!state.online && !b) return toast(t('Senza rete non si possono aggiungere prenotazioni'));
   f('err').textContent = '';
-  f('title').textContent = b ? `Prenotazione di ${b.name}` : 'Nuova prenotazione';
+  f('title').textContent = b ? t('Prenotazione di {name}', { name: b.name }) : t('Nuova prenotazione');
   f('call').classList.toggle('hidden', !b?.phone);
-  if (b?.phone) { f('call').href = `tel:${b.phone.replace(/\s/g, '')}`; f('call').textContent = `📞 Chiama ${b.phone}`; }
+  if (b?.phone) { f('call').href = `tel:${b.phone.replace(/\s/g, '')}`; f('call').textContent = t('📞 Chiama {phone}', { phone: b.phone }); }
   f('date').value = b?.date ?? day;
   // Oggi si propone il primo servizio non ancora finito (la sera, la cena).
   const now = new Date().toTimeString().slice(0, 5);
@@ -520,7 +526,7 @@ function openSheet(b, defaults = {}) {
   f('phone').value = b?.phone ?? '';
   f('table').value = b?.table ?? '';
   f('notes').value = b?.notes ?? '';
-  $('#tables-list').replaceChildren(...state.tables.map((t) => new Option(`${t.seats} posti`, t.name)));
+  $('#tables-list').replaceChildren(...state.tables.map((tb) => new Option(tn(tb.seats, '1 posto', '{n} posti'), tb.name)));
 
   f('status-box').classList.toggle('hidden', !b);
   f('log').replaceChildren();
@@ -545,11 +551,11 @@ async function loadLog(id) {
   try {
     const { log } = await api(`/api/staff/bookings/${id}`);
     const box = f('log');
-    box.innerHTML = '<strong>Storico</strong>';
+    box.replaceChildren(el('strong', '', t('Storico')));
     for (const l of log) {
       const row = document.createElement('div');
-      const what = { request: 'richiesta online', create: 'inserita', edit: 'modificata', status: 'stato', call: 'telefonata' }[l.action] || l.action;
-      row.textContent = `${parseDbDate(l.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${l.by || '—'} · ${what}${l.detail ? ': ' + l.detail : ''}`;
+      const what = { request: t('richiesta online'), create: t('inserita'), edit: t('modificata'), status: t('stato'), call: t('telefonata') }[l.action] || l.action;
+      row.textContent = `${parseDbDate(l.at).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${l.by ? t(l.by) : '—'} · ${what}${l.detail ? ': ' + tm(l.detail) : ''}`;
       box.append(row);
     }
   } catch { /* offline: niente storico */ }
@@ -574,13 +580,13 @@ async function save(force = false) {
     table: f('table').value, notes: f('notes').value, force,
   };
   f('err').textContent = '';
-  if (!state.online) return (f('err').textContent = 'Senza rete non si può salvare');
+  if (!state.online) return (f('err').textContent = t('Senza rete non si può salvare'));
   try {
     const nb = editing
       ? await api(`/api/staff/bookings/${editing.id}`, { method: 'PUT', body })
       : await api('/api/staff/bookings', { method: 'POST', body });
     sheet.close();
-    toast(editing ? 'Prenotazione salvata' : `${nb.name} · ${persons(nb.party)} alle ${nb.time} ✓`);
+    toast(editing ? t('Prenotazione salvata') : `${nb.name} · ${t('{people} alle {time}', { people: persons(nb.party), time: nb.time })} ✓`);
     if (nb.date !== day || view !== 'giorno') goDay(nb.date);
     else await load();
   } catch (err) {
@@ -620,23 +626,23 @@ function pushState(text, actions = []) {
 async function initPush() {
   if (!pushSupported) {
     if (isIOS && !standalone) {
-      pushState('🔔 Per ricevere le nuove richieste come notifica su iPhone: tocca Condividi ⬆️ e poi "Aggiungi alla schermata Home", poi apri il libro da lì.');
+      pushState(t('🔔 Per ricevere le nuove richieste come notifica su iPhone: tocca Condividi ⬆️ e poi "Aggiungi alla schermata Home", poi apri il libro da lì.'));
     }
     return;
   }
   if (Notification.permission === 'denied') {
-    return pushState('🔕 Le notifiche sono bloccate nelle impostazioni del browser: riattivale da lì per sapere quando arriva una richiesta.');
+    return pushState(t('🔕 Le notifiche sono bloccate nelle impostazioni del browser: riattivale da lì per sapere quando arriva una richiesta.'));
   }
   const sub = Notification.permission === 'granted' ? await currentSub() : null;
   const active = sub && (await api(`/api/staff/push?endpoint=${encodeURIComponent(sub.endpoint)}`).catch(() => ({}))).active;
   if (active) {
     api('/api/staff/push', { method: 'POST', body: sub.toJSON() }).catch(() => {}); // il browser a volte rinnova l'iscrizione
-    pushState('🔔 Questo telefono riceve una notifica per ogni nuova richiesta e disdetta.', [
-      ['Prova', testPush, 'btn ghost small'],
-      ['Disattiva', disablePush, 'btn ghost small'],
+    pushState(t('🔔 Questo telefono riceve una notifica per ogni nuova richiesta e disdetta.'), [
+      [t('Prova'), testPush, 'btn ghost small'],
+      [t('Disattiva'), disablePush, 'btn ghost small'],
     ]);
   } else {
-    pushState('🔔 Vuoi una notifica su questo telefono quando arriva una richiesta di prenotazione?', [['Attiva le notifiche', enablePush]]);
+    pushState(t('🔔 Vuoi una notifica su questo telefono quando arriva una richiesta di prenotazione?'), [[t('Attiva le notifiche'), enablePush]]);
   }
 }
 
@@ -649,11 +655,11 @@ async function enablePush() {
     const sub = (await reg.pushManager.getSubscription())
       || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) }));
     await api('/api/staff/push', { method: 'POST', body: sub.toJSON() });
-    toast('Notifiche attive 🔔');
+    toast(t('Notifiche attive 🔔'));
     testPush();
   } catch (err) {
     console.error(err);
-    toast('Non sono riuscito ad attivare le notifiche');
+    toast(t('Non sono riuscito ad attivare le notifiche'));
   }
   initPush();
 }
@@ -667,7 +673,7 @@ async function testPush() {
 async function disablePush() {
   const sub = await currentSub();
   if (sub) await api('/api/staff/push', { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
-  toast('Notifiche del libro disattivate');
+  toast(t('Notifiche del libro disattivate'));
   initPush();
 }
 

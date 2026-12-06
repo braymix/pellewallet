@@ -20,6 +20,7 @@
     <span style="flex:1"><span data-biz></span> · <span id="who">Prenotazioni</span></span>
     <a class="btn ghost small no-print" href="/guida#2-per-lo-staff" aria-label="Guida" title="Guida">❓</a>
     <a class="btn ghost small no-print" href="/staff">☕ Bancone</a>
+    <div class="no-print" data-lang></div>
   </div>
 
   <form id="login" class="panel hidden">
@@ -41,7 +42,7 @@
         <button class="iconbtn" id="m-next" aria-label="Mese dopo">›</button>
       </div>
       <div class="panel lcal-box">
-        <div class="lcal lcal-head"><span>lun</span><span>mar</span><span>mer</span><span>gio</span><span>ven</span><span>sab</span><span>dom</span></div>
+        <div class="lcal lcal-head" id="lcal-head"></div>
         <div class="lcal" id="lcal"></div>
         <div class="lcal-legend muted small" id="lcal-legend"></div>
       </div>

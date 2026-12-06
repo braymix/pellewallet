@@ -1,4 +1,4 @@
-import { $, loadConfig, registerSW } from '/common.js';
+import { $, loadConfig, registerSW, t, lang } from '/common.js';
 
 // La guida è docs/MANUALE.md: qui si trasforma in pagina e si mostra una parte alla volta.
 registerSW();
@@ -95,11 +95,16 @@ function list(block) {
 }
 
 // Ogni capitolo "## N. Titolo" è una parte; l'introduzione resta sopra a tutte.
-const LABELS = { 1: 'Clienti', 2: 'Staff', 3: 'Proprietari', 4: 'Indirizzi', 5: 'Domande' };
+const LABELS = { 1: t('Clienti'), 2: t('Staff'), 3: t('Proprietari'), 4: t('Indirizzi'), 5: t('Domande') };
 let parts = [];
 
+// I link dalle pagine puntano ai capitoli italiani (#2-per-lo-staff): nelle altre lingue vale il numero del capitolo.
+const chapter = (id) => /^(\d+)-/.exec(id || '')?.[1];
+
 function show(id, scroll = false) {
-  const part = parts.find((p) => p.id === id || p.anchors.includes(id)) ?? parts[0];
+  const part = parts.find((p) => p.id === id || p.anchors.includes(id))
+    ?? (chapter(id) && parts.find((p) => chapter(p.id) === chapter(id))) ?? parts[0];
+  if (id && id !== part.id && !part.anchors.includes(id)) id = part.id;
   for (const p of parts) p.el.classList.toggle('hidden', p !== part);
   for (const b of $('#parts').children) b.classList.toggle('active', b.dataset.id === part.id);
   history.replaceState(null, '', `#${id && part.anchors.includes(id) ? id : part.id}`);
@@ -110,7 +115,7 @@ function show(id, scroll = false) {
 
 async function load() {
   try {
-    const r = await fetch('/guida.md');
+    const r = await fetch(`/guida.md?lang=${lang}`);
     if (!r.ok) throw new Error();
     const doc = $('#doc');
     doc.innerHTML = render(await r.text());
@@ -146,7 +151,7 @@ async function load() {
     });
     show(decodeURIComponent(location.hash.slice(1)));
   } catch {
-    $('#doc').innerHTML = '<p class="muted">Non riesco a caricare la guida. Controlla la connessione e riprova.</p>';
+    $('#doc').replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: t('Non riesco a caricare la guida. Controlla la connessione e riprova.') }));
   }
 }
 
