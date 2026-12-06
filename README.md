@@ -3,6 +3,8 @@
 Tessera fedeltà digitale per il bar ristorante **Al Pellegrino**: niente app da scaricare,
 si apre dal telefono e si aggiunge alla schermata Home come un'app.
 
+📖 **[Manuale d'uso](docs/MANUALE.md)** per clienti, staff e proprietari.
+
 ## Cosa fa
 
 - **Iscrizione con QR**: un poster al bancone porta alla pagina di iscrizione
