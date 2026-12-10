@@ -819,5 +819,7 @@
  "Premi con i punti": "Récompenses avec les points",
  "Ultime operazioni": "Dernières opérations",
  "↩︎ Prossimo cliente": "↩︎ Client suivant",
- "Tessera caffè": "Carte café"
+ "Tessera caffè": "Carte café",
+ "Testi in": "Textes en",
+ "Stai scrivendo in {lang}: dove lasci vuoto, i clienti leggono l'italiano.": "Vous écrivez en {lang} : là où vous laissez vide, les clients lisent l'italien."
 }

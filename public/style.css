@@ -402,6 +402,12 @@ input[type=date], input[type=time] { min-height: 48px; -webkit-appearance: none;
 .dish-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 36px 36px 36px; gap: 6px; margin-top: 6px; align-items: center; }
 .dish-edit input { padding: 8px 10px; }
 .dish-edit .iconbtn { width: 36px; height: 36px; font-size: 1rem; }
+.lang-tabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 8px; }
+.lang-tabs > span { margin-right: 4px; }
+.lang-tabs button { border: 1px solid #e2d3c2; background: #fff; border-radius: 999px; padding: 4px 8px; font-size: .8rem; cursor: pointer; color: inherit; }
+.lang-tabs button.on { background: var(--espresso); border-color: var(--espresso); color: #fff; }
+.lang-tabs button.done:not(.on)::after { content: ' ✓'; color: #3f8f4f; }
+.lang-hint { margin: 0 0 8px; }
 .special-row { display: flex; gap: 12px; align-items: flex-start; }
 .special-row img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; flex: none; }
 

@@ -850,5 +850,7 @@
  "Premi con i punti": "Nagrade za poene",
  "Ultime operazioni": "Poslednje transakcije",
  "↩︎ Prossimo cliente": "↩︎ Sledeći gost",
- "Tessera caffè": "Kartica za kafu"
+ "Tessera caffè": "Kartica za kafu",
+ "Testi in": "Tekstovi na",
+ "Stai scrivendo in {lang}: dove lasci vuoto, i clienti leggono l'italiano.": "Pišeš na jeziku {lang}: gde ostaviš prazno, gosti čitaju italijanski."
 }

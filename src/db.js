@@ -291,6 +291,13 @@ CREATE INDEX IF NOT EXISTS special_days_date ON special_days(date);
 `);
 if (!announcementCols.has('url')) db.exec('ALTER TABLE announcements ADD COLUMN url TEXT');
 
+// Traduzioni dei testi del menù scritte dai proprietari: JSON { "en": { "title": "...", ... }, ... }.
+// I campi normali restano in italiano e valgono quando una traduzione manca.
+for (const table of ['menus', 'menu_items', 'special_days']) {
+  const cols = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  if (!cols.has('translations')) db.exec(`ALTER TABLE ${table} ADD COLUMN translations TEXT`);
+}
+
 export function getSetting(key) {
   return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;
 }

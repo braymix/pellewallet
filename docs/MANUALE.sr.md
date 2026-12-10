@@ -113,7 +113,7 @@ Posle potvrde:
 
 Kartica i sve stranice dostupne su na italijanskom, engleskom, španskom, francuskom, nemačkom, holandskom, ruskom i srpskom. Na početku se koristi jezik telefona; da ga promenite, postoji meni sa zastavicom na vrhu stranica, a na kartici u ⚙️ **Podešavanja → 🌐 Jezik**. I obaveštenja stižu na izabranom jeziku.
 
-Nazivi jela i tekstovi koje piše sam lokal (novosti, posebni dani) ostaju onako kako ih je lokal napisao.
+Meniji i posebni dani mogu se prevesti iz panela (zastavice „Tekstovi na“): ko je izabrao jezik čita ih prevedene, inače na italijanskom. Novosti ostaju onako kako ih je lokal napisao.
 
 ---
 
@@ -301,6 +301,7 @@ Odavde se otvara i **poster** za štampu sa QR kodom za registraciju, u A5 forma
 2. Napišite naziv, opis i, ako postoji, **fiksnu cenu po osobi**.
 3. Izaberite **dane u nedelji** i **smenu** (ili sve). **Meni bez dana** se ne prikazuje sam: služi za posebne dane.
 4. Dodajte **jela**: odeljak (Prva jela, Glavna jela…), naziv, opis ili alergene i eventualno cenu. Strelicama menjate redosled.
+   Za prevod dodirnite zastavicu kod **Tekstovi na** i napišite naziv, opis, jela i odeljke na tom jeziku; ono što ostavite prazno ostaje na italijanskom. ✓ označava već prevedene jezike. Jedno čuvanje važi za sve jezike.
 5. Dodajte **fotografije**: panel ih sam smanjuje.
 6. **Pogledaj kao gost** otvara stranicu /menu radi provere.
 

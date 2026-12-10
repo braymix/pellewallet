@@ -8,7 +8,7 @@ import { config } from './src/config.js';
 import { db, tx, getSetting, setSetting, addReward, logEvent, activeRewards } from './src/db.js';
 import { initPush, getPublicKey, sendToCustomer, sendToSubs, sendToStaff } from './src/push.js';
 import { notify, inboxFor, markRead } from './src/inbox.js';
-import { menuView, specialView, menusForDay, upcomingSpecials, pruneMedia, sniffImage } from './src/menus.js';
+import { menuView, specialView, menusForDay, upcomingSpecials, pruneMedia, sniffImage, cleanTranslations } from './src/menus.js';
 import { startScheduler } from './src/birthday.js';
 import { loyaltySettings, saveLoyaltySettings, pointsFor, activeCatalog, migrateToPoints } from './src/points.js';
 import {
@@ -344,7 +344,7 @@ app.get('/api/me', requireCustomer, (req, res) => {
     rewards: activeRewards(c.id).map((r) => formatReward(r, req.lang)),
     inbox: inboxFor(c.id, req.lang),
     bookingEnabled: bookingSettings().enabled,
-    specials: upcomingSpecials(today(), 30).slice(0, 5),
+    specials: upcomingSpecials(today(), 30, req.lang).slice(0, 5),
     bookings: db.prepare(`SELECT * FROM bookings WHERE customer_id = ? AND date >= ? ORDER BY date, time LIMIT 10`)
       .all(c.id, addDays(today(), -1)).map(publicBookingView),
   });
@@ -792,7 +792,7 @@ app.post('/api/admin/media', requireRole('admin'), express.raw({ type: ['image/j
 // Menù del giorno per i clienti, servizio per servizio, e le prossime giornate speciali.
 app.get('/api/menus', (req, res) => {
   const date = validDate(req.query.date) ? req.query.date : today();
-  res.json({ date, today: today(), services: menusForDay(date), specials: upcomingSpecials(today()) });
+  res.json({ date, today: today(), services: menusForDay(date, req.lang), specials: upcomingSpecials(today(), 60, req.lang) });
 });
 
 function menuInput(b) {
@@ -810,21 +810,25 @@ function menuInput(b) {
     if (!name) continue;
     const p = it?.priceCents === null || it?.priceCents === '' || it?.priceCents === undefined ? null : Number(it.priceCents);
     if (p !== null && (!Number.isInteger(p) || p < 0 || p > 100000)) return { error: M('Prezzo non valido per {name}', { name }) };
-    items.push({ section: cleanText(it?.section, 40) || null, name, description: cleanText(it?.description, 200) || null, priceCents: p });
+    items.push({
+      section: cleanText(it?.section, 40) || null, name, description: cleanText(it?.description, 200) || null, priceCents: p,
+      translations: cleanTranslations(it?.translations, { section: 40, name: 80, description: 200 }),
+    });
   }
-  return { title, description, price, weekdays, serviceId, items };
+  const translations = cleanTranslations(b?.translations, { title: 60, description: 300 });
+  return { title, description, price, weekdays, serviceId, items, translations };
 }
 
 function saveMenuItems(menuId, items) {
   db.prepare('DELETE FROM menu_items WHERE menu_id = ?').run(menuId);
-  const ins = db.prepare('INSERT INTO menu_items (menu_id, section, name, description, price_cents, sort) VALUES (?, ?, ?, ?, ?, ?)');
-  items.forEach((it, i) => ins.run(menuId, it.section, it.name, it.description, it.priceCents, i));
+  const ins = db.prepare('INSERT INTO menu_items (menu_id, section, name, description, price_cents, sort, translations) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  items.forEach((it, i) => ins.run(menuId, it.section, it.name, it.description, it.priceCents, i, it.translations));
 }
 
 app.get('/api/admin/menus', requireRole('admin'), (req, res) => {
   res.json({
     today: today(),
-    menus: db.prepare('SELECT * FROM menus ORDER BY active DESC, id').all().map(menuView),
+    menus: db.prepare('SELECT * FROM menus ORDER BY active DESC, id').all().map((m) => menuView(m, { admin: true })),
     services: db.prepare('SELECT id, name FROM booking_services WHERE active = 1 ORDER BY first_time, id').all(),
     specials: db.prepare('SELECT * FROM special_days WHERE date >= ? ORDER BY date, id').all(today()).map((sd) => specialView(sd, { admin: true })),
   });
@@ -834,12 +838,12 @@ app.post('/api/admin/menus', requireRole('admin'), (req, res) => {
   const v = menuInput(req.body);
   if (v.error) return res.status(400).json(v);
   const id = tx(() => {
-    const { lastInsertRowid } = db.prepare('INSERT INTO menus (title, description, price_cents, weekdays, service_id) VALUES (?, ?, ?, ?, ?)')
-      .run(v.title, v.description, v.price, v.weekdays, v.serviceId);
+    const { lastInsertRowid } = db.prepare('INSERT INTO menus (title, description, price_cents, weekdays, service_id, translations) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(v.title, v.description, v.price, v.weekdays, v.serviceId, v.translations);
     saveMenuItems(lastInsertRowid, v.items);
     return lastInsertRowid;
   });
-  res.status(201).json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id)));
+  res.status(201).json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id), { admin: true }));
 });
 
 app.put('/api/admin/menus/:id', requireRole('admin'), (req, res) => {
@@ -847,14 +851,14 @@ app.put('/api/admin/menus/:id', requireRole('admin'), (req, res) => {
   const v = menuInput(req.body);
   if (v.error) return res.status(400).json(v);
   const ok = tx(() => {
-    const r = db.prepare('UPDATE menus SET title = ?, description = ?, price_cents = ?, weekdays = ?, service_id = ?, active = ? WHERE id = ?')
-      .run(v.title, v.description, v.price, v.weekdays, v.serviceId, req.body?.active === false ? 0 : 1, id);
+    const r = db.prepare('UPDATE menus SET title = ?, description = ?, price_cents = ?, weekdays = ?, service_id = ?, active = ?, translations = ? WHERE id = ?')
+      .run(v.title, v.description, v.price, v.weekdays, v.serviceId, req.body?.active === false ? 0 : 1, v.translations, id);
     if (!r.changes) return false;
     saveMenuItems(id, v.items);
     return true;
   });
   if (!ok) return res.status(404).json({ error: 'Menù non trovato' });
-  res.json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id)));
+  res.json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id), { admin: true }));
 });
 
 app.delete('/api/admin/menus/:id', requireRole('admin'), (req, res) => {
@@ -873,7 +877,7 @@ app.post('/api/admin/menus/:id/photos', requireRole('admin'), (req, res) => {
   if (!db.prepare('SELECT 1 FROM media WHERE id = ?').get(mediaId)) return res.status(400).json({ error: 'Foto non trovata' });
   const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM menu_photos WHERE menu_id = ?').get(id).n;
   db.prepare('INSERT INTO menu_photos (menu_id, media_id, sort) VALUES (?, ?, ?)').run(id, mediaId, sort);
-  res.status(201).json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id)));
+  res.status(201).json(menuView(db.prepare('SELECT * FROM menus WHERE id = ?').get(id), { admin: true }));
 });
 
 app.delete('/api/admin/menus/:id/photos/:photoId', requireRole('admin'), (req, res) => {
@@ -898,7 +902,8 @@ function specialInput(b) {
   if (menuId && !db.prepare('SELECT 1 FROM menus WHERE id = ?').get(menuId)) return { error: 'Menù non trovato' };
   if (mediaId && !db.prepare('SELECT 1 FROM media WHERE id = ?').get(mediaId)) return { error: 'Foto non trovata' };
   if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 2000)) return { error: 'Coperti non validi' };
-  return { date, serviceId, title, description, menuId, mediaId, capacity };
+  const translations = cleanTranslations(b?.translations, { title: 60, description: 400 });
+  return { date, serviceId, title, description, menuId, mediaId, capacity, translations };
 }
 
 /**
@@ -921,8 +926,8 @@ app.post('/api/admin/specials', requireRole('admin'), (req, res) => {
   const v = specialInput(req.body);
   if (v.error) return res.status(400).json(v);
   const id = tx(() => {
-    const { lastInsertRowid } = db.prepare(`INSERT INTO special_days (date, service_id, title, description, menu_id, media_id)
-                                            VALUES (?, ?, ?, ?, ?, ?)`).run(v.date, v.serviceId, v.title, v.description, v.menuId, v.mediaId);
+    const { lastInsertRowid } = db.prepare(`INSERT INTO special_days (date, service_id, title, description, menu_id, media_id, translations)
+                                            VALUES (?, ?, ?, ?, ?, ?, ?)`).run(v.date, v.serviceId, v.title, v.description, v.menuId, v.mediaId, v.translations);
     syncSpecialCapacity(lastInsertRowid, v);
     return lastInsertRowid;
   });
@@ -936,8 +941,8 @@ app.put('/api/admin/specials/:id', requireRole('admin'), (req, res) => {
   const old = db.prepare('SELECT * FROM special_days WHERE id = ?').get(id);
   if (!old) return res.status(404).json({ error: 'Giornata non trovata' });
   tx(() => {
-    db.prepare('UPDATE special_days SET date = ?, service_id = ?, title = ?, description = ?, menu_id = ?, media_id = ? WHERE id = ?')
-      .run(v.date, v.serviceId, v.title, v.description, v.menuId, v.mediaId, id);
+    db.prepare('UPDATE special_days SET date = ?, service_id = ?, title = ?, description = ?, menu_id = ?, media_id = ?, translations = ? WHERE id = ?')
+      .run(v.date, v.serviceId, v.title, v.description, v.menuId, v.mediaId, v.translations, id);
     syncSpecialCapacity(id, v);
   });
   if (old.media_id !== v.mediaId) pruneMedia(old.media_id);

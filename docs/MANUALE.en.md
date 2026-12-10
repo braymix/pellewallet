@@ -113,7 +113,7 @@ After the confirmation:
 
 The card and all the pages are available in Italian, English, Spanish, French, German, Dutch, Russian and Serbian. At first the phone's language is used; to change it, use the menu with the little flag at the top of the pages and, on the card, ⚙️ **Settings → 🌐 Language**. Notifications also arrive in the chosen language.
 
-Dish names and texts written by the venue (news, special days) stay as the venue wrote them.
+Menus and special days can be translated from the panel (the "Texts in" flags): customers who chose a language read them translated, otherwise in Italian. News stays as the venue wrote it.
 
 ---
 
@@ -301,6 +301,7 @@ From here you can also open the **poster** to print with the sign-up QR, in A5 f
 2. Write the name, a description and, if there is one, the **fixed price per person**.
 3. Choose the **days of the week** and the **service** (or all). **A menu without days** isn't shown on its own: it's for special days.
 4. Add the **dishes**: section (First courses, Main courses…), name, description or allergens and an optional price. Use the arrows to change the order.
+   To translate, tap a flag under **Texts in** and rewrite the name, description, dishes and sections in that language; whatever you leave empty stays in Italian. A ✓ marks languages already translated. One save covers all languages.
 5. Add **photos**: the panel resizes them automatically.
 6. **View as customers** opens the /menu page so you can check it.
 

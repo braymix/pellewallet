@@ -1,4 +1,5 @@
 import { $, api, toast, fmtDate, loadConfig, t, tn, tm, locale } from '/common.js';
+import { LANGS } from '/i18n.js';
 
 const euro = (cents) => (cents / 100).toLocaleString(locale, { style: 'currency', currency: 'EUR' });
 const num = (v) => Number(String(v).trim().replace(',', '.'));
@@ -522,6 +523,73 @@ async function uploadPhoto(file) {
   return data;
 }
 
+/**
+ * Testi in più lingue: in alto le bandierine scelgono in che lingua si scrive; i campi legati con bind()
+ * mostrano e salvano il testo di quella lingua. L'italiano è la base: se una traduzione manca,
+ * i clienti vedono il testo italiano (che compare in grigio nel campo vuoto).
+ * store = { it: { campo: testo }, en: { ... }, ... }
+ */
+function textLangs() {
+  let cur = 'it';
+  const bound = [];
+  const bar = document.createElement('div');
+  bar.className = 'lang-tabs';
+  const hint = Object.assign(document.createElement('p'), { className: 'muted small hidden lang-hint' });
+  const show = (b) => {
+    for (const [f, el] of Object.entries(b.inputs)) {
+      el.value = b.store[cur]?.[f] ?? '';
+      el.placeholder = cur === 'it' ? b.ph[f] : (b.store.it?.[f] || b.ph[f]);
+    }
+  };
+  const filled = (code) => bound.some((b) => b.inputs[Object.keys(b.inputs)[0]].isConnected
+    && Object.values(b.store[code] ?? {}).some((v) => v && v.trim()));
+  const paint = () => {
+    for (const btn of bar.querySelectorAll('button')) {
+      btn.classList.toggle('on', btn.dataset.lang === cur);
+      btn.classList.toggle('done', btn.dataset.lang !== 'it' && filled(btn.dataset.lang));
+    }
+    const l = LANGS.find((x) => x.code === cur);
+    hint.textContent = t('Stai scrivendo in {lang}: dove lasci vuoto, i clienti leggono l\'italiano.', { lang: `${l.flag} ${l.name}` });
+    hint.classList.toggle('hidden', cur === 'it');
+  };
+  const label = Object.assign(document.createElement('span'), { className: 'muted small', textContent: t('Testi in') });
+  bar.append(label);
+  for (const l of LANGS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.lang = l.code;
+    btn.title = l.name;
+    btn.textContent = `${l.flag} ${l.code.toUpperCase()}`;
+    btn.onclick = () => { cur = l.code; bound.forEach(show); paint(); };
+    bar.append(btn);
+  }
+  paint();
+  return {
+    bar, hint,
+    get lang() { return cur; },
+    /** Lega dei campi (nome → input) ai testi di store. */
+    bind(store, inputs) {
+      const b = { store, inputs, ph: {} };
+      for (const [f, el] of Object.entries(inputs)) {
+        b.ph[f] = el.placeholder;
+        el.addEventListener('input', () => { (store[cur] ??= {})[f] = el.value; if (cur !== 'it') paint(); });
+      }
+      bound.push(b);
+      show(b);
+      return b;
+    },
+    /** Torna all'italiano e dimentica i campi legati (per un modulo che si riempie di nuovo). */
+    reset() { cur = 'it'; bound.length = 0; paint(); },
+    refresh() { bound.forEach(show); paint(); },
+  };
+}
+
+/** Le traduzioni da mandare al server: tutte le lingue tranne l'italiano. */
+const translationsOf = (store) => Object.fromEntries(Object.entries(store).filter(([code]) => code !== 'it'));
+/** Il testo italiano, o se manca il primo tradotto (un campo obbligatorio scritto solo in un'altra lingua). */
+const baseText = (store, f) => (store.it?.[f] ?? '').trim()
+  || Object.entries(store).find(([code, v]) => code !== 'it' && v?.[f]?.trim())?.[1][f] || '';
+
 async function loadMenus(openId = null) {
   const open = openId ?? [...document.querySelectorAll('#menus-list details[open]')].map((d) => Number(d.dataset.id));
   menusData = await api('/api/admin/menus');
@@ -566,8 +634,10 @@ function menuEditor(m, open) {
   det.querySelector('summary .muted').textContent = `${days} · ${svc}${m.priceCents !== null ? ` · ${euro(m.priceCents)}` : ''}${m.active ? '' : ' · ' + t('disattivato')}`;
   const form = det.querySelector('form');
   const f = form.elements;
-  f.title.value = m.title;
-  f.description.value = m.description ?? '';
+  const langs = textLangs();
+  form.prepend(langs.bar, langs.hint);
+  const texts = { ...structuredClone(m.translations ?? {}), it: { title: m.title, description: m.description ?? '' } };
+  langs.bind(texts, { title: f.title, description: f.description });
   f.price.value = fromCents(m.priceCents);
   f.service.replaceChildren(new Option(t('Tutti i servizi'), ''), ...menusData.services.map((s) => new Option(t(s.name), s.id)));
   f.service.value = m.serviceId ?? '';
@@ -602,19 +672,18 @@ function menuEditor(m, open) {
         <input type="text" name="desc" placeholder="${t('Descrizione, allergeni… (facoltativa)')}" maxlength="200" aria-label="${t('Descrizione')}">
         <button type="button" class="iconbtn up" aria-label="${t('Su')}">↑</button><button type="button" class="iconbtn down" aria-label="${t('Giù')}">↓</button><button type="button" class="iconbtn del" aria-label="${t('Togli')}">✕</button>
       </div>`;
-    row.querySelector('[name=section]').value = it.section ?? '';
-    row.querySelector('[name=name]').value = it.name ?? '';
+    row.texts = { ...structuredClone(it.translations ?? {}), it: { section: it.section ?? '', name: it.name ?? '', description: it.description ?? '' } };
+    langs.bind(row.texts, { section: row.querySelector('[name=section]'), name: row.querySelector('[name=name]'), description: row.querySelector('[name=desc]') });
     row.querySelector('[name=price]').value = fromCents(it.priceCents);
-    row.querySelector('[name=desc]').value = it.description ?? '';
     row.querySelector('.up').onclick = () => row.previousElementSibling?.before(row);
     row.querySelector('.down').onclick = () => row.nextElementSibling?.after(row);
     row.querySelector('.del').onclick = () => row.remove();
     return row;
   };
-  dishes.append(...m.items.map(dishRow));
+  dishes.append(...m.items.map((it) => dishRow({ ...it, section: it.sectionKey ?? it.section })));
   det.querySelector('.add-dish').onclick = () => {
-    const last = dishes.lastElementChild?.querySelector('[name=section]').value;
-    const row = dishRow({ section: last });
+    const last = dishes.lastElementChild?.texts;
+    const row = dishRow({ section: last?.it.section, translations: last && Object.fromEntries(Object.entries(last).filter(([c, v]) => c !== 'it' && v.section).map(([c, v]) => [c, { section: v.section }])) });
     dishes.append(row);
     row.querySelector('[name=name]').focus();
   };
@@ -652,14 +721,26 @@ function menuEditor(m, open) {
     }
   };
 
-  const collect = (active) => ({
-    title: f.title.value, description: f.description.value, priceCents: toCents(f.price.value),
-    serviceId: f.service.value || null, weekdays: days_, active,
-    items: [...dishes.children].map((r) => ({
-      section: r.querySelector('[name=section]').value, name: r.querySelector('[name=name]').value,
-      priceCents: toCents(r.querySelector('[name=price]').value), description: r.querySelector('[name=desc]').value,
-    })),
-  });
+  const collect = (active) => {
+    const rows = [...dishes.children];
+    // Una sezione tradotta su un piatto vale per tutti i piatti con la stessa sezione italiana.
+    const secTr = {};
+    for (const r of rows) for (const [code, v] of Object.entries(r.texts)) {
+      if (code !== 'it' && v.section?.trim() && r.texts.it.section) ((secTr[r.texts.it.section] ??= {})[code] ??= v.section);
+    }
+    return {
+      title: baseText(texts, 'title'), description: texts.it.description, translations: translationsOf(texts),
+      priceCents: toCents(f.price.value), serviceId: f.service.value || null, weekdays: days_, active,
+      items: rows.map((r) => {
+        const tr = translationsOf(r.texts);
+        for (const [code, sec] of Object.entries(secTr[r.texts.it.section] ?? {})) if (!tr[code]?.section) (tr[code] ??= {}).section = sec;
+        return {
+          section: r.texts.it.section, name: baseText(r.texts, 'name'), description: r.texts.it.description,
+          priceCents: toCents(r.querySelector('[name=price]').value), translations: tr,
+        };
+      }),
+    };
+  };
   const save = async (active) => {
     try {
       await api(`/api/admin/menus/${m.id}`, { method: 'PUT', body: collect(active) });
@@ -738,12 +819,22 @@ function setSpecialPhoto(mediaId, url) {
   box.append(th);
 }
 
+// Titolo e descrizione della giornata in più lingue, come nei menù.
+const spLangs = textLangs();
+$('#sp-title').before(spLangs.bar, spLangs.hint);
+let spTexts = { it: {} };
+function bindSpecialTexts(sd) {
+  spTexts = { ...structuredClone(sd?.translations ?? {}), it: { title: sd?.title ?? '', description: sd?.description ?? '' } };
+  spLangs.reset();
+  spLangs.bind(spTexts, { title: $('#sp-title'), description: $('#sp-desc') });
+}
+bindSpecialTexts(null);
+
 function fillSpecialForm(sd) {
   $('#sp-heading').textContent = t('Modifica: {title}', { title: sd.title });
   $('#sp-date').value = sd.date;
   $('#sp-service').value = sd.serviceId ?? '';
-  $('#sp-title').value = sd.title;
-  $('#sp-desc').value = sd.description ?? '';
+  bindSpecialTexts(sd);
   $('#sp-menu').value = sd.menuId ?? '';
   $('#sp-cap').value = sd.capacity ?? '';
   setSpecialPhoto(sd.mediaId, sd.photo);
@@ -760,6 +851,7 @@ function editSpecial(sd) {
 function resetSpecialForm() {
   editingSpecial = null;
   $('#special-form').reset();
+  bindSpecialTexts(null);
   setSpecialPhoto(null);
   $('#sp-heading').textContent = t('Nuova giornata speciale');
   $('#sp-save').textContent = t('Aggiungi giornata');
@@ -783,8 +875,8 @@ $('#sp-file').onchange = async () => {
 $('#special-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const body = {
-    date: $('#sp-date').value, serviceId: $('#sp-service').value || null, title: $('#sp-title').value,
-    description: $('#sp-desc').value, menuId: $('#sp-menu').value || null, mediaId: specialMediaId,
+    date: $('#sp-date').value, serviceId: $('#sp-service').value || null, title: baseText(spTexts, 'title'),
+    description: spTexts.it.description ?? '', translations: translationsOf(spTexts), menuId: $('#sp-menu').value || null, mediaId: specialMediaId,
     capacity: $('#sp-cap').value.trim() === '' ? null : num($('#sp-cap').value),
   };
   try {

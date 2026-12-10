@@ -113,7 +113,7 @@ Dopo la conferma:
 
 La tessera e tutte le pagine si vedono in italiano, inglese, spagnolo, francese, tedesco, olandese, russo e serbo. All'inizio si usa la lingua del telefono; per cambiarla c'è il menu con la bandierina in alto nelle pagine e, nella tessera, in ⚙️ **Impostazioni → 🌐 Lingua**. Anche le notifiche arrivano nella lingua scelta.
 
-I nomi dei piatti e i testi scritti dal locale (novità, giornate speciali) restano come li ha scritti il locale.
+I menù e le giornate speciali si possono tradurre dal pannello (bandierine «Testi in»): chi ha scelto una lingua li legge tradotti, altrimenti in italiano. Le novità restano come le ha scritte il locale.
 
 ---
 
@@ -301,6 +301,7 @@ Da qui si apre anche il **poster** da stampare con il QR di iscrizione, in forma
 2. Scrivi il nome, una descrizione e, se c'è, il **prezzo fisso a persona**.
 3. Scegli i **giorni della settimana** e il **servizio** (o tutti). **Un menù senza giorni** non si vede da solo: serve per le giornate speciali.
 4. Aggiungi i **piatti**: sezione (Primi, Secondi…), nome, descrizione o allergeni ed eventuale prezzo. Con le frecce cambi l'ordine.
+   Per tradurre, tocca una bandierina in **Testi in** e riscrivi nome, descrizione, piatti e sezioni in quella lingua; quel che lasci vuoto resta in italiano. La ✓ indica le lingue già tradotte. Salva una volta sola per tutte le lingue.
 5. Aggiungi le **foto**: il pannello le rimpicciolisce da solo.
 6. **Vedi come i clienti** apre la pagina /menu per controllare.
 

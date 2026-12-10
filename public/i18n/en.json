@@ -819,5 +819,7 @@
  "Premi con i punti": "Rewards with points",
  "Ultime operazioni": "Latest transactions",
  "↩︎ Prossimo cliente": "↩︎ Next customer",
- "Tessera caffè": "Coffee card"
+ "Tessera caffè": "Coffee card",
+ "Testi in": "Texts in",
+ "Stai scrivendo in {lang}: dove lasci vuoto, i clienti leggono l'italiano.": "You are writing in {lang}: where you leave a field empty, customers read the Italian."
 }

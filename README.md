@@ -130,8 +130,10 @@ e di ogni telefono dello staff.
 
 - Le frasi italiane del codice sono le chiavi: `t('Prenota un tavolo')`. I dizionari sono in `public/i18n/<lingua>.json`.
 - Le frasi scritte nell'HTML si traducono da sole (`public/i18n-core.js`).
-- I testi scritti dai proprietari (nomi dei piatti, novità, giornate speciali) restano come sono. Si traducono
-  solo i nomi di partenza, se non li cambiate (Pranzo, Cena, i premi, le sezioni del menù).
+- Menù (titolo, descrizione, piatti, sezioni) e giornate speciali si traducono dal pannello con le bandierine
+  «Testi in»: le traduzioni stanno nella colonna `translations` (JSON per lingua) e dove mancano vale l'italiano.
+- Le novità restano come sono scritte. Si traducono da sole solo i nomi di partenza, se non li cambiate
+  (Pranzo, Cena, i premi, le sezioni del menù).
 - Il manuale tradotto è in `docs/MANUALE.<lingua>.md`.
 - Dopo aver cambiato o aggiunto frasi, `node scripts/i18n.mjs` elenca cosa manca o non torna in ogni dizionario.
   Con `--prune` toglie le frasi che il codice non usa più.

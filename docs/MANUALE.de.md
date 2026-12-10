@@ -113,7 +113,7 @@ Nach der Bestätigung:
 
 Die Karte und alle Seiten gibt es auf Italienisch, Englisch, Spanisch, Französisch, Deutsch, Niederländisch, Russisch und Serbisch. Zuerst wird die Sprache des Handys verwendet; zum Ändern gibt es das Menü mit dem kleinen Fähnchen oben auf den Seiten und, auf der Karte, ⚙️ **Einstellungen → 🌐 Sprache**. Auch die Benachrichtigungen kommen in der gewählten Sprache.
 
-Namen von Gerichten und Texte, die das Lokal selbst schreibt (Neuigkeiten, besondere Tage), bleiben so, wie das Lokal sie geschrieben hat.
+Menüs und besondere Tage lassen sich im Verwaltungsbereich übersetzen (Fähnchen „Texte auf“): Wer eine Sprache gewählt hat, liest sie übersetzt, sonst auf Italienisch. Neuigkeiten bleiben so, wie das Lokal sie geschrieben hat.
 
 ---
 
@@ -301,6 +301,7 @@ Von hier öffnest du auch das **Poster** zum Drucken mit dem Anmelde-QR-Code im 
 2. Schreib den Namen, eine Beschreibung und, falls vorhanden, den **Festpreis pro Person**.
 3. Wähle die **Wochentage** und den **Service** (oder alle). **Ein Menü ohne Tage** wird nicht allein angezeigt: Es ist für besondere Tage gedacht.
 4. Füge die **Gerichte** hinzu: Abschnitt (Erste Gänge, Hauptgerichte…), Name, Beschreibung oder Allergene und eventuell Preis. Mit den Pfeilen änderst du die Reihenfolge.
+   Zum Übersetzen tippe bei **Texte auf** auf ein Fähnchen und schreibe Name, Beschreibung, Gerichte und Abschnitte in dieser Sprache; was leer bleibt, erscheint auf Italienisch. Das ✓ zeigt bereits übersetzte Sprachen. Einmal speichern genügt für alle Sprachen.
 5. Füge **Fotos** hinzu: Die Verwaltung verkleinert sie automatisch.
 6. **Wie die Kunden ansehen** öffnet die Seite /menu zur Kontrolle.
 

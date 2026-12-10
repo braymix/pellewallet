@@ -113,7 +113,7 @@ Après la confirmation :
 
 La carte et toutes les pages sont disponibles en italien, anglais, espagnol, français, allemand, néerlandais, russe et serbe. Au début, c'est la langue du téléphone qui est utilisée ; pour la changer, il y a le menu avec le petit drapeau en haut des pages et, sur la carte, ⚙️ **Réglages → 🌐 Langue**. Les notifications arrivent aussi dans la langue choisie.
 
-Les noms des plats et les textes écrits par l'établissement (nouveautés, journées spéciales) restent tels qu'il les a écrits.
+Les menus et les journées spéciales peuvent être traduits depuis le panneau (drapeaux « Textes en ») : qui a choisi une langue les lit traduits, sinon en italien. Les nouveautés restent telles que l'établissement les a écrites.
 
 ---
 
@@ -301,6 +301,7 @@ D'ici, on ouvre aussi l'**affiche** à imprimer avec le QR d'inscription, au for
 2. Écrivez le nom, une description et, s'il y en a un, le **prix fixe par personne**.
 3. Choisissez les **jours de la semaine** et le **service** (ou tous). **Un menu sans jours** ne s'affiche pas seul : il sert pour les journées spéciales.
 4. Ajoutez les **plats** : section (Primi, Plats principaux…), nom, description ou allergènes et prix éventuel. Avec les flèches, vous changez l'ordre.
+   Pour traduire, touchez un drapeau dans **Textes en** et réécrivez nom, description, plats et sections dans cette langue ; ce que vous laissez vide reste en italien. La ✓ indique les langues déjà traduites. Un seul enregistrement pour toutes les langues.
 5. Ajoutez les **photos** : le panneau les réduit tout seul.
 6. **Voir comme les clients** ouvre la page /menu pour vérifier.
 

@@ -113,7 +113,7 @@ Después de la confirmación:
 
 La tarjeta y todas las páginas están en italiano, inglés, español, francés, alemán, neerlandés, ruso y serbio. Al principio se usa el idioma del móvil; para cambiarlo está el menú con la banderita arriba en las páginas y, en la tarjeta, en ⚙️ **Ajustes → 🌐 Idioma**. Las notificaciones también llegan en el idioma elegido.
 
-Los nombres de los platos y los textos escritos por el local (novedades, días especiales) quedan como los escribió el local.
+Los menús y los días especiales se pueden traducir desde el panel (banderitas «Textos en»): quien eligió un idioma los lee traducidos, si no, en italiano. Las novedades quedan como las escribió el local.
 
 ---
 
@@ -301,6 +301,7 @@ Desde aquí también se abre el **cartel** para imprimir con el QR de registro, 
 2. Escribe el nombre, una descripción y, si lo hay, el **precio fijo por persona**.
 3. Elige los **días de la semana** y el **servicio** (o todos). **Un menú sin días** no se muestra solo: sirve para los días especiales.
 4. Añade los **platos**: sección (Primeros, Segundos…), nombre, descripción o alérgenos y un precio opcional. Con las flechas cambias el orden.
+   Para traducir, toca una banderita en **Textos en** y reescribe nombre, descripción, platos y secciones en ese idioma; lo que dejes vacío queda en italiano. La ✓ indica los idiomas ya traducidos. Se guarda una sola vez para todos.
 5. Añade las **fotos**: el panel las reduce solo.
 6. **Ver como los clientes** abre la página /menu para comprobarlo.
 

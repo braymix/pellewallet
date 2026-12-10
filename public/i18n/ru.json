@@ -881,5 +881,7 @@
  "Premi con i punti": "Награды за баллы",
  "Ultime operazioni": "Последние операции",
  "↩︎ Prossimo cliente": "↩︎ Следующий клиент",
- "Tessera caffè": "Кофейная карта"
+ "Tessera caffè": "Кофейная карта",
+ "Testi in": "Тексты на",
+ "Stai scrivendo in {lang}: dove lasci vuoto, i clienti leggono l'italiano.": "Вы пишете на языке {lang}: там, где поле пустое, клиенты видят итальянский текст."
 }

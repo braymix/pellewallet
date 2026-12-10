@@ -113,7 +113,7 @@ Na de bevestiging:
 
 De kaart en alle pagina's zijn er in het Italiaans, Engels, Spaans, Frans, Duits, Nederlands, Russisch en Servisch. In het begin wordt de taal van de telefoon gebruikt; om die te wijzigen is er het menu met het vlaggetje bovenaan de pagina's en, op de kaart, ⚙️ **Instellingen → 🌐 Taal**. Ook de meldingen komen in de gekozen taal.
 
-Namen van gerechten en teksten die de zaak zelf schrijft (nieuwtjes, speciale dagen) blijven zoals de zaak ze heeft geschreven.
+Menu's en speciale dagen kun je in het paneel vertalen (vlaggetjes "Teksten in"): wie een taal heeft gekozen leest ze vertaald, anders in het Italiaans. Nieuwtjes blijven zoals de zaak ze heeft geschreven.
 
 ---
 
@@ -301,6 +301,7 @@ Vanaf hier open je ook de **poster** om te printen met de inschrijf-QR, in A5-fo
 2. Schrijf de naam, een beschrijving en, als die er is, de **vaste prijs per persoon**.
 3. Kies de **weekdagen** en de **service** (of alle). **Een menu zonder dagen** wordt niet los getoond: het is voor speciale dagen.
 4. Voeg de **gerechten** toe: rubriek (Eerste gangen, Hoofdgerechten…), naam, beschrijving of allergenen en eventueel een prijs. Met de pijlen verander je de volgorde.
+   Om te vertalen tik je op een vlaggetje bij **Teksten in** en schrijf je naam, beschrijving, gerechten en rubrieken in die taal; wat je leeg laat blijft Italiaans. Het ✓ toont de talen die al vertaald zijn. Eén keer opslaan geldt voor alle talen.
 5. Voeg **foto's** toe: het paneel verkleint ze zelf.
 6. **Bekijken als klant** opent de pagina /menu om te controleren.
 
